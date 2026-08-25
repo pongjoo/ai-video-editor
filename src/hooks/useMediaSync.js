@@ -4,6 +4,7 @@ import { getLinkedSourceAudioState } from "../lib/sourceAudioSync.js";
 import { isTimedSegmentLaneVisible } from "../lib/timeline.js";
 import { requestLatestVideoFrame } from "../lib/videoFrameSync.js";
 import { getVisualPlaybackRateAtTime } from "../lib/visualEffects.js";
+import { getMusicSegmentSourceTime } from "../lib/sourceRangeSelection.js";
 
 export function syncTimelineAudioElement(media, { active, shouldPlay, expectedTime, playbackRate = 1 }) {
   if (!media) return;
@@ -72,7 +73,7 @@ export function useMediaSync(d) {
     const segment = segments.find((item) => isTimelineTimeInsideTrack(d.currentTime, item.start, item.duration));
     const active = Boolean(segment);
     const playbackRate = Math.max(0.25, Math.min(4, Number(segment?.playbackRate) || 1));
-    const expected = segment ? Math.max(0, Number(segment.sourceStart) || 0) + getTimelineTrackLocalTime(d.currentTime, segment.start, segment.duration) * playbackRate : 0;
+    const expected = segment ? getMusicSegmentSourceTime(segment, d.currentTime) : 0;
     const play = d.isPlaying && d.trackVisibility?.music !== false && active;
     syncTimelineAudioElement(music, { active, shouldPlay: play, expectedTime: expected, playbackRate });
   }, [d.currentTime, d.isPlaying, d.musicDuration, d.musicSegments, d.musicStart, d.musicUrl, d.trackVisibility.music]);
@@ -146,7 +147,7 @@ export function useMediaSync(d) {
       const segment = d.musicSegments?.find((item) => isTimelineTimeInsideTrack(clamped, item.start, item.duration));
       const playbackRate = Math.max(0.25, Math.min(4, Number(segment?.playbackRate) || 1));
       d.musicRef.current.currentTime = segment
-        ? Math.max(0, Number(segment.sourceStart) || 0) + getTimelineTrackLocalTime(clamped, segment.start, segment.duration) * playbackRate
+        ? getMusicSegmentSourceTime(segment, clamped)
         : getTimelineTrackLocalTime(clamped, d.musicStart, d.musicDuration);
     }
     return clamped;

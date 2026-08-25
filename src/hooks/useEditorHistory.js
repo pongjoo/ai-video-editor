@@ -43,6 +43,7 @@ function createSnapshot(d) {
     musicUrl: d.musicUrl,
     musicName: d.musicName,
     musicDuration: d.musicDuration,
+    musicSegments: cloneItems(d.musicSegments),
     musicPeaks: d.musicPeaks,
     musicVolume: d.musicVolume,
     sourceAudioBlob: d.sourceAudioBlob,
@@ -108,6 +109,7 @@ export function createEditorSnapshotSignature(snapshot) {
       name: snapshot.musicName,
       duration: snapshot.musicDuration,
       volume: snapshot.musicVolume,
+      segments: snapshot.musicSegments.map(mediaIdentity),
     },
     source: {
       present: Boolean(snapshot.sourceAudioBlob),
@@ -180,6 +182,7 @@ function restoreSnapshot(snapshot, d) {
   d.setMusicUrl(musicUrl);
   d.setMusicName(snapshot.musicName);
   d.setMusicDuration(snapshot.musicDuration);
+  d.setMusicSegments(cloneItems(snapshot.musicSegments));
   d.setMusicPeaks(snapshot.musicPeaks);
   d.setMusicVolume(snapshot.musicVolume);
   const sourceAudioUrl = getBlobUrl(snapshot.sourceAudioBlob) || snapshot.sourceAudioUrl;

@@ -9,6 +9,7 @@ import {
   getImageThumbnailCount,
   getVisualSegmentsTotal,
 } from "./timeline.js";
+import { createReplacementVisualSegment } from "./sourceRangeSelection.js";
 
 export function createVisualTimelineActions(d) {
   function getVisualDurationForAsset(asset, fallbackDuration = 4) {
@@ -89,6 +90,24 @@ export function createVisualTimelineActions(d) {
     d.setSelectedVisualSegmentId(segment.id);
     d.setImageDuration(segment.duration);
     d.setImageClipCount(getImageThumbnailCount(segment.duration));
+  }
+
+  function replaceVisualSegmentWithAsset(asset, segmentId, sourceStart = 0) {
+    if (d.trackLocks.image) {
+      d.notify("视觉轨已锁定，无法替换片段");
+      return null;
+    }
+    const index = d.visualSegments.findIndex((segment) => segment.id === segmentId);
+    if (index < 0) {
+      d.notify("请先选择要替换的视觉片段");
+      return null;
+    }
+    const replacement = createReplacementVisualSegment(d.visualSegments[index], asset, { sourceStart });
+    const next = d.visualSegments.map((segment) => segment.id === segmentId ? replacement : segment);
+    d.setFitMode("contain");
+    setCurrentVisualAsset(replacement);
+    commitVisualSegments(next, "已替换当前片段并保持原时长", index);
+    return replacement;
   }
 
   function appendVisualAssetToTimeline(asset, options = {}) {
@@ -197,6 +216,7 @@ export function createVisualTimelineActions(d) {
     getCurrentVisualAssetSnapshot,
     getVisualDurationForAsset,
     replaceVisualTimeline,
+    replaceVisualSegmentWithAsset,
     setCurrentVisualAsset,
     updateVisualAssetInTimeline,
   };

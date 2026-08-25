@@ -122,6 +122,7 @@ export async function mixOfflineAudio({
       blob: musicBlob, start: Math.max(0, item.start || 0), volume: item.volume ?? musicVolume,
       sourceOffset: Math.max(0, item.sourceStart || 0), sourceDuration: Math.max(0, item.sourceDuration || (item.duration || 0) * (Number(item.playbackRate) || 1)),
       playbackRate: clamp(Number(item.playbackRate) || 1, 0.25, 4), fadeIn: Math.max(0, item.fadeIn || 0), fadeOut: Math.max(0, item.fadeOut || 0),
+      loop: item.sourceFillMode === "loop", timelineDuration: Math.max(0, item.duration || 0),
       spatialEffect: item.spatialEffect, spatialAmount: item.spatialAmount,
     })) : [{ blob: musicBlob, start: Math.max(0, musicStart), volume: musicVolume, sourceOffset: 0, sourceDuration: 0, playbackRate: 1, fadeIn: 0, fadeOut: 0 }]) : []),
   ];
@@ -138,14 +139,21 @@ export async function mixOfflineAudio({
     const originalOffset = Math.min(input.decoded.duration, input.sourceOffset);
     const available = Math.max(0, input.decoded.duration - originalOffset);
     const originalSourceDuration = Math.min(available, input.sourceDuration || available);
-    const originalOutputDuration = originalSourceDuration / playbackRate;
+    const originalOutputDuration = input.loop
+      ? Math.max(0.01, Number(input.timelineDuration) || originalSourceDuration / playbackRate)
+      : originalSourceDuration / playbackRate;
     const visibleStart = Math.max(input.start, rangeStart);
     const visibleEnd = Math.min(input.start + originalOutputDuration, rangeEnd);
     if (visibleEnd <= visibleStart) return;
     const trimOutput = visibleStart - input.start;
     const outputDuration = visibleEnd - visibleStart;
-    const offset = originalOffset + trimOutput * playbackRate;
-    const sourceDuration = Math.min(input.decoded.duration - offset, outputDuration * playbackRate);
+    const sourceAdvance = trimOutput * playbackRate;
+    const offset = originalOffset + (input.loop && originalSourceDuration > 0
+      ? sourceAdvance % originalSourceDuration
+      : sourceAdvance);
+    const sourceDuration = input.loop
+      ? originalSourceDuration
+      : Math.min(input.decoded.duration - offset, outputDuration * playbackRate);
     if (!(sourceDuration > 0)) return;
     const source = context.createBufferSource();
     const gain = context.createGain();
@@ -158,6 +166,11 @@ export async function mixOfflineAudio({
         })
       : input.decoded;
     source.playbackRate.value = 1;
+    if (input.loop) {
+      source.loop = true;
+      source.loopStart = preservePitch ? 0 : originalOffset;
+      source.loopEnd = preservePitch ? source.buffer.duration : originalOffset + originalSourceDuration;
+    }
     const outputStart = visibleStart - rangeStart;
     const fadeInRemaining = Math.max(0, input.fadeIn - trimOutput);
     const originalOutputEnd = input.start + originalOutputDuration;
@@ -177,7 +190,12 @@ export async function mixOfflineAudio({
     }
     source.connect(gain);
     connectAudioSpatialEffect(context, gain, context.destination, input.spatialEffect, input.spatialAmount, { smooth: false });
-    source.start(outputStart, preservePitch ? 0 : offset, preservePitch ? outputDuration : sourceDuration);
+    if (input.loop) {
+      source.start(outputStart, preservePitch ? 0 : offset);
+      source.stop(outputStart + outputDuration);
+    } else {
+      source.start(outputStart, preservePitch ? 0 : offset, preservePitch ? outputDuration : sourceDuration);
+    }
   });
   return context.startRendering();
 }

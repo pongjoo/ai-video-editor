@@ -14,7 +14,12 @@ export function createAssetLibraryActions(deps) {
         decoded.peaks,
         asset.name,
         undefined,
-        { focusAudio: options.focusAudio !== false },
+        {
+          focusAudio: options.focusAudio !== false,
+          sourceStart: options.sourceStart,
+          timelineStart: options.timelineStart,
+          timelineDuration: options.timelineDuration,
+        },
       );
       return;
     }

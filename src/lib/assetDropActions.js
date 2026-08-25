@@ -31,7 +31,7 @@ export function createAssetDropActions(d) {
     const hadVisualBefore = Boolean(d.visualSegments?.length);
     let pendingSegment = null;
     let progressBucket = -1;
-    if (isRemoteVisual && track === "image") {
+    if (isRemoteVisual && track === "image" && !options.replaceSegmentId) {
       pendingSegment = d.appendVisualAssetToTimeline({ ...asset, preparing: true, prepareProgress: 0 }, { message: tr("remoteAssetPreparing", "在线素材正在准备") });
       d.onFirstVisualDropped?.();
     }
@@ -54,6 +54,15 @@ export function createAssetDropActions(d) {
       return;
     }
     if (track === "image") {
+      if (options.replaceSegmentId) {
+        const replacement = d.replaceVisualSegmentWithAsset?.(asset, options.replaceSegmentId, options.sourceStart || 0);
+        if (replacement && asset.type === "video") {
+          extractVideoTrackFrames(asset.src, { duration: asset.duration, width: asset.width, height: asset.height })
+            .then((trackFrames) => { if (trackFrames.length) d.updateVisualAssetInTimeline(asset.id, { trackFrames }); })
+            .catch((error) => console.warn("Replacement video timeline frame extraction failed", error));
+        }
+        return;
+      }
       if (pendingSegment) {
         d.updateVisualAssetInTimeline(asset.id, { ...asset, preparing: false, prepareProgress: 1 });
         if (asset.type === "video") {
@@ -73,7 +82,7 @@ export function createAssetDropActions(d) {
       return;
     }
     if (track === "music") {
-      await d.selectAsset(asset, { focusAudio: false });
+      await d.selectAsset(asset, { focusAudio: false, ...options });
       return;
     }
     if (track === "audio") {

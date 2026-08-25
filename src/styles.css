@@ -11863,3 +11863,123 @@ button:disabled {
     transform: skewX(-16deg);
   }
 }
+.source-range-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 7, 12, 0.78);
+  backdrop-filter: blur(8px);
+}
+
+.source-range-dialog {
+  width: min(760px, 100%);
+  padding: 20px;
+  border: 1px solid rgba(75, 226, 207, 0.28);
+  border-radius: 18px;
+  background: #121920;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48);
+  color: #edf8f6;
+}
+
+.source-range-dialog > header,
+.source-range-dialog > footer,
+.source-range-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.source-range-dialog > header div { display: grid; gap: 4px; }
+.source-range-dialog > header span { color: #58d7c8; font-size: 12px; }
+.source-range-dialog > header strong { font-size: 17px; }
+.source-range-dialog > header button,
+.source-range-dialog > footer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #33424b;
+  border-radius: 9px;
+  background: #19232b;
+  color: inherit;
+}
+.source-range-dialog > header button { width: 36px; padding: 0; }
+.source-range-dialog > footer button.is-primary { border-color: #2dc8b6; background: #159b8d; }
+
+.source-range-preview {
+  height: 170px;
+  margin: 18px 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #091017;
+  color: #4fd5c5;
+}
+.source-range-preview video { width: 100%; height: 100%; object-fit: contain; }
+.source-range-preview audio { display: none; }
+
+.source-range-track {
+  position: relative;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid #31414a;
+  border-radius: 10px;
+  background: #0a1117;
+  touch-action: none;
+}
+.source-range-media-strip { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; }
+.source-range-media-strip img { min-width: 72px; height: 100%; flex: 1 0 72px; object-fit: cover; }
+.source-range-media-strip > span { margin: auto; display: flex; align-items: center; gap: 8px; color: #778991; }
+.source-range-track.is-music .source-range-media-strip { align-items: center; gap: 2px; padding: 8px 4px; }
+.source-range-track.is-music .source-range-media-strip i { flex: 1; min-width: 2px; border-radius: 3px; background: linear-gradient(#55dfd0, #238d83); }
+.source-range-shade { position: absolute; top: 0; bottom: 0; z-index: 2; background: rgba(2, 5, 8, 0.66); pointer-events: none; }
+.source-range-shade.is-left { left: 0; }
+.source-range-shade.is-right { right: 0; }
+.source-range-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  min-width: 14px;
+  border: 3px solid #35ddc9;
+  border-radius: 7px;
+  background: rgba(50, 221, 200, 0.08);
+  cursor: grab;
+  touch-action: none;
+}
+.source-range-window:active { cursor: grabbing; }
+.source-range-window i { position: absolute; top: 50%; width: 3px; height: 24px; border-radius: 4px; background: #d9fffa; transform: translateY(-50%); }
+.source-range-window i:first-child { left: 5px; }
+.source-range-window i:last-child { right: 5px; }
+.source-range-slider { width: 100%; margin: 12px 0 8px; accent-color: #34d8c5; }
+.source-range-summary { min-height: 42px; flex-wrap: wrap; color: #aab9bd; font-size: 13px; }
+.source-range-summary strong { color: #eefaf8; }
+.source-range-summary em { color: #e9ba65; font-style: normal; }
+.source-range-dialog > footer { margin-top: 18px; }
+.source-range-dialog > footer > div { display: flex; gap: 9px; }
+
+.music-follow-controls {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line, #2b3942);
+  border-radius: 10px;
+  background: rgba(38, 206, 187, 0.05);
+}
+.music-follow-controls > label:first-child { display: flex; align-items: center; gap: 8px; color: var(--text, #eef7f6); }
+.music-follow-controls > label:first-child input { accent-color: #34d8c5; }
+.music-follow-controls > button { justify-self: start; }
+
+@media (max-width: 760px) {
+  .source-range-backdrop { padding: 10px; }
+  .source-range-dialog { padding: 15px; }
+  .source-range-preview { height: 130px; }
+  .source-range-summary { align-items: flex-start; flex-direction: column; gap: 5px; }
+}

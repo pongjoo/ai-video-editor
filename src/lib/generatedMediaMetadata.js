@@ -196,7 +196,7 @@ export function createGeneratedMediaMetadata({
   createdAt = new Date().toISOString(),
   generationType = "face-swap",
   generator = "mobilefaceswap-224",
-  toolName = "Timeline Studio",
+  toolName = "巨匠精细剪辑",
   disclosure = FACE_SWAP_DISCLOSURE,
 } = {}) {
   if (!contentId) throw new TypeError("contentId is required");
@@ -227,7 +227,7 @@ export function createGeneratedExportMetadata({
   return Object.freeze({
     schemaVersion: "1.0",
     generationType: generationTypes.length === 1 ? generationTypes[0] : "ai-composite",
-    toolName: "Timeline Studio",
+    toolName: "巨匠精细剪辑",
     createdAt,
     contentId,
     generator: generators.length === 1 ? generators[0] : "timeline-studio-compositor",

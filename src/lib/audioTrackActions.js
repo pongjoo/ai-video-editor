@@ -7,6 +7,7 @@ import {
   getCaptionTimeline,
 } from "./timeline.js";
 import { DEFAULT_GENERATED_VOICE_GAP, getGeneratedVoiceAppendStart } from "./generatedVoicePlacement.js";
+import { createAutoMusicSegment } from "./sourceRangeSelection.js";
 
 export function createAudioTrackActions(d) {
   function replaceAudio(blob, duration, nextPeaks, nextStatusText, options = {}) {
@@ -81,7 +82,7 @@ export function createAudioTrackActions(d) {
     d.setIsPlaying(false);
     d.setStatus("ready");
     d.setStatusText("音频轨已清空");
-    d.notify(message);
+    if (message) d.notify(message);
   }
 
   function replaceMusic(blob, duration, nextPeaks, nextName, message = "背景音乐已添加到时间线", options = {}) {
@@ -99,15 +100,22 @@ export function createAudioTrackActions(d) {
     d.setMusicUrl(nextUrl);
     d.setMusicName(nextName);
     d.setMusicDuration(nextDuration);
-    const nextStart = Math.max(0, Number(options.start) || 0);
+    const nextStart = Math.max(0, Number(options.timelineStart ?? options.start) || 0);
     d.setMusicStart(nextStart);
     d.setMusicPeaks(nextPeaks);
     const segmentId = crypto.randomUUID();
-    d.setMusicSegments?.([{ id: segmentId, start: nextStart, duration: nextDuration, sourceStart: 0, sourceDuration: nextDuration, playbackRate: 1, peaks: nextPeaks }]);
+    d.setMusicSegments?.([createAutoMusicSegment({
+      id: segmentId,
+      sourceDuration: nextDuration,
+      videoDuration: Math.max(0.05, Number(options.timelineDuration) || Number(d.imageDuration) || nextDuration),
+      timelineStart: nextStart,
+      sourceStart: Math.max(0, Number(options.sourceStart) || 0),
+      peaks: nextPeaks,
+    })]);
     d.setSelectedMusicSegmentId?.(segmentId);
     d.setSelectedTrack("music");
     if (options.focusAudio !== false) d.setActiveTool("audio");
-    d.notify(message);
+    if (message) d.notify(message);
   }
 
   function replaceSourceAudio(
@@ -196,7 +204,7 @@ export function createAudioTrackActions(d) {
     )));
     d.setIsPlaying(false);
     d.setSelectedTrack("music");
-    d.notify(message);
+    if (message) d.notify(message);
   }
 
   async function commitAudio(blob, nextStatusText, options = {}) {

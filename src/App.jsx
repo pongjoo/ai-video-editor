@@ -10,6 +10,7 @@ import { EditorSidebar } from "./components/EditorSidebar.jsx";
 import { FirstVisualGuide } from "./components/FirstVisualGuide.jsx";
 import { MiganRepairDialog } from "./components/MiganRepairDialog.jsx";
 import { NanoVsrRestorationDialog } from "./components/NanoVsrRestorationDialog.jsx";
+import { SourceRangeDialog } from "./components/SourceRangeDialog.jsx";
 import {
   canShowFirstVisualGuide,
   FIRST_VISUAL_GUIDE_MOBILE_QUERY,
@@ -72,6 +73,8 @@ import { useAiMusicGeneration } from "./hooks/useAiMusicGeneration.js";
 import { useMiganRepair } from "./hooks/useMiganRepair.js";
 import { useNanoVsrRestoration } from "./hooks/useNanoVsrRestoration.js";
 import { getImageThumbnailCount, getVisualSegmentsTotal, normalizeTimedSegmentIds } from "./lib/timeline.js";
+import { createTimelineBatchDeleteActions } from "./lib/timelineBatchDeleteActions.js";
+import { createAutoMusicSegment, createManualMusicSegment } from "./lib/sourceRangeSelection.js";
 import { getVisualSourceTime, normalizeVisualTransform, removeVisualPropertyKeyframe, updateVisualSegmentPlaybackRate, upsertVisualKeyframe, upsertVisualPropertyKeyframe } from "./lib/visualEffects.js";
 import { getVisualSpeedCurveTimelineProgress, updateVisualSegmentSpeedCurve } from "./lib/visualSpeedCurve.js";
 import { getLinkedSourceAudioEnd, getLinkedSourceAudioSegments, shouldMuteEmbeddedVideoAudio, sliceSourceAudioPeaks } from "./lib/sourceAudioSync.js";
@@ -101,6 +104,7 @@ export function App() {
   const [mobilePanelOrigin, setMobilePanelOrigin] = useState("");
   const [mobileInspectorSection, setMobileInspectorSection] = useState("");
   const [effectsPanelMode, setEffectsPanelMode] = useState("outline");
+  const [sourceRangeDialog, setSourceRangeDialog] = useState(null);
   const [isCompactViewport, setIsCompactViewport] = useState(() => (
     typeof window !== "undefined" && window.matchMedia?.(COMPACT_WORKSPACE_QUERY).matches
   ));
@@ -232,14 +236,14 @@ export function App() {
   const { redo, undo } = useEditorHistory({
     audioSegments, captionPlacement, captionPosition, captionSegments, captionSize,
     captionStyle, captionsEnabled, currentTime, fitMode, imageClipCount, imageDuration,
-    imageMeta, imageName, imageSrc, imageUrlRefs, musicBlob, musicDuration, musicName, musicStart,
+    imageMeta, imageName, imageSrc, imageUrlRefs, musicBlob, musicDuration, musicName, musicSegments, musicStart,
     musicPeaks, musicUrl, musicUrlRef, musicVolume, notify, selectedAudioSegmentId,
     selectedFilterId, selectedSegmentId, selectedStickerId, selectedStickerSegmentId,
     selectedTrack, selectedTransitionId, selectedVisualSegmentId, script, setAudioSegments,
     setCaptionPlacement, setCaptionPosition, setCaptionSegments, setCaptionSize,
     setCaptionStyle, setCaptionsEnabled, setCurrentTime, setFitMode, setImageClipCount,
     setImageDuration, setImageMeta, setImageName, setImageSrc, setIsPlaying, setMusicBlob,
-    setMusicDuration, setMusicName, setMusicPeaks, setMusicStart, setMusicUrl, setMusicVolume, setScript,
+    setMusicDuration, setMusicName, setMusicPeaks, setMusicSegments, setMusicStart, setMusicUrl, setMusicVolume, setScript,
     setSelectedAudioSegmentId, setSelectedFilterId, setSelectedSegmentId,
     setSelectedStickerId, setSelectedStickerSegmentId, setSelectedTrack,
     setSelectedTransitionId, setSelectedVisualSegmentId, setSourceAudioBlob,
@@ -295,6 +299,21 @@ export function App() {
   const musicTimelineEnd = musicSegments.length
     ? musicSegments.reduce((end, segment) => Math.max(end, segment.start + segment.duration), 0)
     : musicStart + musicDuration;
+  useEffect(() => {
+    if (!musicBlob || !musicSegments.length || imageDuration <= 0) return;
+    setMusicSegments((segments) => segments.map((segment) => (
+      segment.followVideoDuration
+        ? createAutoMusicSegment({
+            ...segment,
+            id: segment.id,
+            sourceDuration: segment.sourceMediaDuration || musicDuration,
+            videoDuration: imageDuration,
+            timelineStart: segment.start,
+            sourceStart: segment.sourceStart,
+          })
+        : segment
+    )));
+  }, [imageDuration, musicBlob, musicDuration, setMusicSegments]);
 
   const {
     activePreviewFilter, audioBlob, audioDuration, audioUrl, canPreview, captionDuration,
@@ -775,7 +794,7 @@ export function App() {
 
   const {
     appendVisualAssetToTimeline, clearImageTrack, commitVisualSegments,
-    getCurrentVisualAssetSnapshot, getVisualDurationForAsset, replaceVisualTimeline,
+    getCurrentVisualAssetSnapshot, getVisualDurationForAsset, replaceVisualSegmentWithAsset, replaceVisualTimeline,
     setCurrentVisualAsset, updateVisualAssetInTimeline,
   } = createVisualTimelineActions({
     audioBlob, audioDuration, captionDuration,
@@ -924,6 +943,23 @@ export function App() {
           const normalizedPatch = Number.isFinite(patch.volume)
             ? { ...patch, volume: Math.max(0, Math.min(4, patch.volume)) }
             : patch;
+          if (normalizedPatch.followVideoDuration === true || (segment.followVideoDuration && Number.isFinite(normalizedPatch.start))) {
+            return createAutoMusicSegment({
+              ...segment,
+              ...normalizedPatch,
+              id: segment.id,
+              sourceDuration: segment.sourceMediaDuration || musicDuration,
+              videoDuration: imageDuration || segment.duration,
+              timelineStart: Number.isFinite(normalizedPatch.start) ? normalizedPatch.start : segment.start,
+              sourceStart: Number.isFinite(normalizedPatch.sourceStart) ? normalizedPatch.sourceStart : segment.sourceStart,
+            });
+          }
+          if (Number.isFinite(normalizedPatch.duration) || normalizedPatch.followVideoDuration === false) {
+            return createManualMusicSegment({ ...segment, ...normalizedPatch }, {
+              duration: Number.isFinite(normalizedPatch.duration) ? normalizedPatch.duration : segment.duration,
+              sourceStart: Number.isFinite(normalizedPatch.sourceStart) ? normalizedPatch.sourceStart : segment.sourceStart,
+            });
+          }
           return Number.isFinite(normalizedPatch.playbackRate)
             ? { ...updateAudioSegmentPlaybackRate(segment, normalizedPatch.playbackRate), ...normalizedPatch }
             : { ...segment, ...normalizedPatch };
@@ -984,6 +1020,18 @@ export function App() {
     sourceAudioLinked, sourceAudioName, selectedSourceAudioSegmentId, linkedSourceAudioSegments,
     setSelectedSourceAudioSegmentId, stickerSegments, t, trackLocks, visualSegments, visualType,
     visualOverlaySegments, selectedVisualOverlayId, setVisualOverlaySegments, setSelectedVisualOverlayId,
+  });
+
+  const { handleDeleteTimelineSelection } = createTimelineBatchDeleteActions({
+    audioSegmentRefs, audioSegments, captionSegments, clearMusicTrack,
+    clearSourceAudioTrack, musicSegments, notify, setAudioSegments,
+    setCaptionSegments, setCurrentVisualAsset, setImageClipCount,
+    setImageDuration, setMusicSegments, setMusicStart, setScript,
+    setSelectedAudioSegmentId, setSelectedMusicSegmentId, setSelectedSegmentId,
+    setSelectedSourceAudioSegmentId, setSelectedStickerSegmentId,
+    setSelectedVisualOverlayId, setSelectedVisualSegmentId, setStickerSegments,
+    setVisualOverlaySegments, setVisualSegments, sourceAudioLinked,
+    stickerSegments, visualOverlaySegments, visualSegments,
   });
 
   useEditorLifecycle({
@@ -1090,8 +1138,58 @@ export function App() {
     setAssetDropTargetTrack, setDraggedAssetId, setSelectedFilterId,
     setSelectedLibraryAssetId, setSelectedTrack, setSelectedTransitionId,
     setSelectedVisualSegmentId, setVisualSegments, trackScrollRef, resolveVisualDropIntent, updateVisualAssetInTimeline,
-    t, timelineDuration, triggerAssetDropPulse, visualSegments,
+    replaceVisualSegmentWithAsset, t, timelineDuration, triggerAssetDropPulse, visualSegments,
   });
+  const requestReplaceCurrentVisual = (asset) => {
+    if (!selectedVisualSegment?.id) {
+      notify("请先在时间线上选择要替换的画面片段");
+      return;
+    }
+    if (asset?.type === "audio") {
+      notify("请选择图片或视频素材");
+      return;
+    }
+    if (asset.type === "image") {
+      void applyAssetToTrack(asset, "image", { replaceSegmentId: selectedVisualSegment.id });
+      return;
+    }
+    setSourceRangeDialog({
+      kind: "video",
+      title: `替换「${selectedVisualSegment.name || "当前片段"}」`,
+      asset,
+      segmentId: selectedVisualSegment.id,
+      sourceDuration: Math.max(0.05, Number(asset.duration) || Number(selectedVisualSegment.duration) || 0.05),
+      outputDuration: selectedVisualSegment.duration,
+      initialSourceStart: 0,
+    });
+  };
+  const requestUseAsMusic = (asset) => {
+    if (asset?.type !== "audio") return;
+    setSourceRangeDialog({
+      action: "replace-music",
+      kind: "music",
+      title: asset.name || "选择背景音乐区间",
+      asset,
+      sourceDuration: Math.max(0.05, Number(asset.duration) || imageDuration || 0.05),
+      outputDuration: Math.max(0.05, imageDuration || Number(asset.duration) || 0.05),
+      initialSourceStart: 0,
+      peaks: asset.peaks || [],
+    });
+  };
+  const requestAdjustMusicRange = (segment = selectedMusicSegment) => {
+    if (!musicBlob || !segment) return;
+    setSourceRangeDialog({
+      action: "adjust-music",
+      kind: "music",
+      title: musicName || "调整背景音乐区间",
+      asset: { src: musicUrl, name: musicName, duration: musicDuration },
+      segmentId: segment.id,
+      sourceDuration: musicDuration,
+      outputDuration: segment.duration,
+      initialSourceStart: segment.sourceStart || 0,
+      peaks: segment.peaks || musicPeaks,
+    });
+  };
   const addVisualOverlay = (asset, options = {}) => {
     if (!asset?.src || (asset.type !== "image" && asset.type !== "video")) return;
     const startTime = Number.isFinite(options.startTime)
@@ -1201,11 +1299,11 @@ export function App() {
     audioBlob, audioDuration, audioSegments, captionPlacement, captionPosition, captionSegments, captionSize,
     captionStyle, captionsEnabled, captionStyleFallback: captionStyle, clearAllVisionState,
     clearAudioTrack, clearImageTrack, clearMusicTrack, clearSourceAudioTrack, fitMode,
-    imageUrlRefs, musicBlob, musicDuration, musicName, musicStart, musicVolume, notify, projectFileInputRef,
+    imageUrlRefs, musicBlob, musicDuration, musicName, musicSegments, musicStart, musicVolume, notify, projectFileInputRef,
     ratioId, replaceAudio, replaceMusic, replaceSourceAudio, script, selectedFilterId,
     selectedStickerId, selectedTransitionId, selectedVoiceId, setCaptionPlacement,
     setCaptionPosition, setCaptionSegments, setCaptionSize, setCaptionStyle, setCaptionsEnabled,
-    setAudioSegments, setCurrentTime, setFitMode, setImageClipCount, setImageDuration, setMusicStart, setMusicVolume, setSelectedAudioSegmentId,
+    setAudioSegments, setCurrentTime, setFitMode, setImageClipCount, setImageDuration, setMusicSegments, setMusicStart, setMusicVolume, setSelectedAudioSegmentId,
     setRatioId, setScript, setSelectedFilterId, setSelectedSegmentId, setSelectedStickerId,
     setSelectedStickerSegmentId, setSelectedTransitionId, setSelectedVoiceId, setShowFileMenu,
     setSourceAudioAssetId, setSourceAudioLinked, setSourceAudioVolume, setSourceAudioSpatialEffect, setSourceAudioSpatialAmount, setSpeed, setStickerSegments, setTimelineZoom, setTrackLocks, setTrackVisibility,
@@ -1370,6 +1468,7 @@ export function App() {
           effectsPanelMode, setEffectsPanelMode, cinematicDepth, photoParallaxDepth,
           visualLocalTime, updateSelectedVisualEffects, updateSelectedSubjectEffect, updateSelectedClickRipple, removeSelectedSubjectEffect, miganRepair, hdRestoration,
           mobilePanel, setMobilePanel: changeMobilePanel, applyAssetToTrack, handleGeneratedVector,
+          requestReplaceCurrentVisual, requestUseAsMusic,
         }} />
 
         <PreviewStage
@@ -1575,6 +1674,7 @@ export function App() {
           mobileInspectorSection={isCompactViewport && mobilePanel === "inspector" ? mobileInspectorSection : ""}
           onCloseMobileInspector={() => changeMobilePanel("")}
           updateSelectedTrackAudioSegment={updateSelectedTrackAudioSegment}
+          requestAdjustMusicRange={requestAdjustMusicRange}
           deleteSelectedTrackAudioSegment={() => handleDeleteTrack()}
           updateAudioSegment={updateAudioSegment}
           toggleAudioSegmentReverse={toggleAudioSegmentReverse}
@@ -1628,6 +1728,7 @@ export function App() {
         undo={undo}
         redo={redo}
         handleDeleteTrack={handleDeleteTrack}
+        handleDeleteTimelineSelection={handleDeleteTimelineSelection}
         handleDuplicateTrack={handleDuplicateTrack}
         handleCutTrack={handleCutTrack}
         canPreview={canPreview}
@@ -1806,6 +1907,29 @@ export function App() {
         t={t}
         onApplied={() => changeMobilePanel("")}
       />
+      {sourceRangeDialog ? (
+        <SourceRangeDialog
+          {...sourceRangeDialog}
+          onClose={() => setSourceRangeDialog(null)}
+          onConfirm={(range) => {
+            if (sourceRangeDialog.action === "replace-music") {
+              void applyAssetToTrack(sourceRangeDialog.asset, "music", {
+                sourceStart: range.sourceStart,
+                timelineStart: 0,
+                timelineDuration: imageDuration || range.outputDuration,
+              });
+            } else if (sourceRangeDialog.action === "adjust-music") {
+              updateSelectedTrackAudioSegment(sourceRangeDialog.segmentId, { sourceStart: range.sourceStart });
+            } else {
+              void applyAssetToTrack(sourceRangeDialog.asset, "image", {
+                replaceSegmentId: sourceRangeDialog.segmentId,
+                sourceStart: range.sourceStart,
+              });
+            }
+            setSourceRangeDialog(null);
+          }}
+        />
+      ) : null}
       <ExportProgressOverlay
         exporting={exporting}
         percent={exportPercent}

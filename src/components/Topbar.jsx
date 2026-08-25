@@ -6,12 +6,10 @@ import {
   CircleNotch,
   CloudArrowUp,
   Database,
-  DiscordLogo,
   FileArrowDown,
   FileArrowUp,
   FilePlus,
   GearSix,
-  GithubLogo,
   Pause,
   Play,
   ShieldCheck,
@@ -24,11 +22,6 @@ import { getPrimaryShortcutModifier, releasePointerActivatedFocus } from "../lib
 import { formatStorageBytes, inspectModelCache } from "../lib/modelCacheInspection.js";
 import { ExportSettingsPanel } from "./ExportSettingsPanel.jsx";
 import { IconButton, Popover } from "./ui.jsx";
-
-const COMMUNITY_LINKS = Object.freeze({
-  discord: "https://discord.gg/uq2uvUTBr",
-  github: "https://github.com/MartinDelophy/ai-video-editor",
-});
 
 export function Topbar({
   t,
@@ -133,7 +126,7 @@ export function Topbar({
                   <div className="file-menu-card">
                     <div className="file-menu-heading">
                       <span>{t("projectMenuHeading")}</span>
-                      <small>Timeline Studio</small>
+                      <small>巨匠精细剪辑</small>
                     </div>
                     <button className="file-menu-action file-menu-new" type="button" onClick={handleNewProject}>
                       <span className="file-menu-icon"><FilePlus size={17} /></span>
@@ -150,13 +143,6 @@ export function Topbar({
                       <span className="file-menu-copy"><strong>{t("exportProject")}</strong><small>{t("exportProjectHint")}</small></span>
                       <span className="file-menu-format">.timeline</span>
                     </button>
-                    <div className="file-menu-divider" />
-                    <nav className="file-menu-resources" aria-label={t("resourceLinks")}>
-                      <a href="/features/">{t("resourceFeatures")}</a>
-                      <a href="/how-it-works/">{t("resourceGuide")}</a>
-                      <a href="/faq/">{t("resourceFaq")}</a>
-                      <a href="/privacy/">{t("resourcePrivacy")}</a>
-                    </nav>
                   </div>
                 </Popover>
               ) : null}
@@ -233,26 +219,6 @@ export function Topbar({
                 : `保存到巨匠 · R${editorSessionBridge.revision}`}
           </button>
         ) : null}
-        <nav className="topbar-community-links" aria-label={t("communityLinks", "社区链接")}>
-          <a
-            href={COMMUNITY_LINKS.discord}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("discordCommunity", "Discord 社区")}
-            title={t("discordCommunity", "Discord 社区")}
-          >
-            <DiscordLogo size={19} weight="fill" aria-hidden="true" />
-          </a>
-          <a
-            href={COMMUNITY_LINKS.github}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("githubRepository", "GitHub 仓库")}
-            title={t("githubRepository", "GitHub 仓库")}
-          >
-            <GithubLogo size={19} weight="fill" aria-hidden="true" />
-          </a>
-        </nav>
         <button className="preview-button" type="button" title={`${t("shortcutPlayPause")} · Space`} onClick={(event) => { handlePlayToggle(); releasePointerActivatedFocus(event); }}>
           {isPlaying ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}
           {t("preview")}
@@ -344,7 +310,7 @@ export function Topbar({
                 <section className="shortcut-guide" aria-labelledby="shortcut-guide-title">
                   <div className="shortcut-guide-heading">
                     <strong id="shortcut-guide-title">{t("keyboardShortcuts")}</strong>
-                    <span>Timeline Studio</span>
+                    <span>巨匠精细剪辑</span>
                   </div>
                   <p>{t("keyboardShortcutsHint")}</p>
                   <dl>

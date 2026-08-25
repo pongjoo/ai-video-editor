@@ -4,6 +4,7 @@ import { getVisualSegmentIndexAtTime, isTimedSegmentLaneVisible } from "./timeli
 import { getLinkedSourceAudioState } from "./sourceAudioSync.js";
 import { getVisualPlaybackRateAtTime, getVisualSourceTime } from "./visualEffects.js";
 import { requestLatestVideoFrame } from "./videoFrameSync.js";
+import { getMusicSegmentSourceTime } from "./sourceRangeSelection.js";
 
 export function createPlaybackControls(deps) {
   const isTrackAudible = (track) => deps.trackVisibility?.[track] !== false;
@@ -22,7 +23,7 @@ export function createPlaybackControls(deps) {
     return {
       active: true,
       playbackRate,
-      sourceTime: Math.max(0, Number(segment.sourceStart) || 0) + getTimelineTrackLocalTime(timelineTime, segment.start, segment.duration) * playbackRate,
+      sourceTime: getMusicSegmentSourceTime(segment, timelineTime),
     };
   };
   const pauseTimelineMedia = () => {

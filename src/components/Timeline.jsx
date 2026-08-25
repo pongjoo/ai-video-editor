@@ -48,6 +48,7 @@ import {
   reorderSingleVisualOverlayLane,
 } from "../lib/visualOverlayTimeline.js";
 import { getSampledVideoTrackFrames, getVideoTrackFrameSource } from "../lib/videoTrackFrames.js";
+import { buildTimelineBatchDeletePlan } from "../lib/timelineBatchSelection.js";
 import { normalizeVisualSpeedCurve } from "../lib/visualSpeedCurve.js";
 import { collectTimelineSnapPoints, createTimelineSnapGuide, findClosestTimelineSnap, snapTimelineRange } from "../lib/timelineSnap.js";
 import {
@@ -134,6 +135,7 @@ export function Timeline({
   undo,
   redo,
   handleDeleteTrack,
+  handleDeleteTimelineSelection,
   handleDuplicateTrack,
   handleCutTrack,
   canPreview,
@@ -652,6 +654,28 @@ export function Timeline({
     setContextMenu(null);
     setMobileClipActionsVisible(false);
     setMobileClipActionTrack("");
+  };
+  const deleteTimelineSelection = () => {
+    if (!timelineRangeSelection.size) {
+      handleDeleteTrack();
+      return;
+    }
+    const unlockedSelection = new Set(
+      [...timelineRangeSelection].filter((key) => {
+        const separator = key.indexOf(":");
+        if (separator <= 0) return false;
+        return !isTimelineClipLocked(key.slice(0, separator), key.slice(separator + 1));
+      }),
+    );
+    const plan = buildTimelineBatchDeletePlan({
+      selectionKeys: unlockedSelection,
+      visualSegments: displayedVisualSegments,
+      captionSegments: displayedCaptionSegments,
+      audioSegments,
+      lockedTracks: trackLocks,
+    });
+    if (!handleDeleteTimelineSelection?.(plan)) return;
+    clearTimelineClipFocus();
   };
   const selectTimelineTrackBackground = (event, track, tool = "") => {
     if (timelineMarqueeClickGuardRef.current) return;
@@ -1405,6 +1429,13 @@ export function Timeline({
       if (!hasPrimaryModifier && !event.shiftKey && event.code === "Space") {
         event.preventDefault();
         handlePlayToggle();
+        return;
+      }
+      if (!hasPrimaryModifier && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace")) {
+        if (!hasSelectedShortcutTarget) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        deleteTimelineSelection();
         return;
       }
       if (hasPrimaryModifier && !event.shiftKey && event.key.toLowerCase() === "b") {
@@ -2387,7 +2418,7 @@ export function Timeline({
           <IconButton label={t("redo")} shortcut={`${shortcutModifier}+Shift+Z`} tooltip releaseFocusOnPointer onClick={redo}>
             <ArrowClockwise size={17} />
           </IconButton>
-          <IconButton label={t("deleteTrack")} shortcut="Delete / Backspace" tooltip releaseFocusOnPointer onClick={handleDeleteTrack}>
+          <IconButton label={timelineRangeSelection.size ? `删除已选片段 (${timelineRangeSelection.size})` : t("deleteTrack")} shortcut="Delete / Backspace" tooltip releaseFocusOnPointer onClick={deleteTimelineSelection}>
             <Trash size={17} />
           </IconButton>
           <IconButton label={t("duplicateTrack")} shortcut={`${shortcutModifier}+D`} tooltip releaseFocusOnPointer onClick={handleDuplicateTrack}>

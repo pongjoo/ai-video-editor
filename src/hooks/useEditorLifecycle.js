@@ -68,36 +68,6 @@ export function useEditorLifecycle(d) {
     if (d.currentVisualSegment?.src) d.setCurrentVisualAsset(d.currentVisualSegment);
   }, [d.currentVisualSegment]);
 
-  useEffect(() => {
-    const handleKeyDown = (event) => {
-      const target = event.target;
-      const isTyping = target instanceof HTMLElement && (
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT" ||
-        target.isContentEditable
-      );
-      if (
-        isTyping || event.metaKey || event.ctrlKey || event.altKey ||
-        (event.key !== "Delete" && event.key !== "Backspace")
-      ) return;
-      const hasSelectedTimelineItem =
-        (d.selectedTrack === "caption" && d.selectedSegmentId && d.captionSegments.some((segment) => segment.id === d.selectedSegmentId)) ||
-        (d.selectedTrack === "sticker" && d.selectedStickerSegmentId && d.stickerSegments.some((segment) => segment.id === d.selectedStickerSegmentId)) ||
-        (d.selectedTrack === "image" && d.selectedVisualSegmentId && d.visualSegments.some((segment) => segment.id === d.selectedVisualSegmentId)) ||
-        (d.selectedTrack === "overlay" && d.selectedVisualOverlayId && d.visualOverlaySegments.some((segment) => segment.id === d.selectedVisualOverlayId)) ||
-        (d.selectedTrack === "audio" && d.selectedAudioSegmentId && d.audioSegments.some((segment) => segment.id === d.selectedAudioSegmentId)) ||
-        (d.selectedTrack === "source" && d.sourceAudioBlob) ||
-        (d.selectedTrack === "music" && d.musicBlob);
-      if (hasSelectedTimelineItem) {
-        event.preventDefault();
-        d.handleDeleteTrack();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  });
-
   useEffect(() => () => {
     if (d.audioUrlRef.current) URL.revokeObjectURL(d.audioUrlRef.current);
     if (d.sourceAudioUrlRef.current) URL.revokeObjectURL(d.sourceAudioUrlRef.current);

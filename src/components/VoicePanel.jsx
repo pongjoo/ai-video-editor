@@ -856,7 +856,7 @@ function AudioVoiceColorSection({ t, segment, voiceProfiles = [], onAssetReady, 
   </div>;
 }
 
-function AudioClipContextPanel({ t, segment, updateAudioSegment, toggleAudioSegmentReverse, deleteAudioSegment, downloadBlob, requestedSection = "", voiceProfiles, onVoiceColorAssetReady, onApplyVoiceColor, onRestoreVoiceColor }) {
+function AudioClipContextPanel({ t, segment, updateAudioSegment, toggleAudioSegmentReverse, deleteAudioSegment, downloadBlob, requestedSection = "", voiceProfiles, onVoiceColorAssetReady, onApplyVoiceColor, onRestoreVoiceColor, requestAdjustMusicRange }) {
   const [activeTab, setActiveTab] = useState("audio");
   const isVoiceClip = segment.track === "audio";
   const canVoiceColor = segment.track !== "music" && Boolean(segment.blob);
@@ -876,6 +876,11 @@ function AudioClipContextPanel({ t, segment, updateAudioSegment, toggleAudioSegm
         {canVoiceColor ? <button className={shownTab === "voice-color" ? "is-active" : ""} type="button" role="tab" aria-selected={shownTab === "voice-color"} onClick={() => setActiveTab("voice-color")}>{t("voiceColorTab", "音色")}</button> : null}
       </div> : null}
       {shownTab === "audio" ? <div className="audio-context-section">
+        {segment.track === "music" ? <div className="music-follow-controls">
+          <label><input type="checkbox" checked={segment.followVideoDuration !== false} onChange={(event) => updateAudioSegment(segment.id, { followVideoDuration: event.target.checked })} /><span>自动跟随视频长度</span></label>
+          {segment.followVideoDuration === false ? <label className="audio-property-row"><span>音乐最终长度</span><input type="number" min="0.1" step="0.1" value={Number(segment.duration.toFixed(1))} onChange={(event) => updateAudioSegment(segment.id, { duration: Math.max(0.1, Number(event.target.value) || 0.1) })} /></label> : null}
+          <button type="button" className="panel-secondary" onClick={() => requestAdjustMusicRange?.(segment)}><Scissors size={15} />重新选择音乐截取位置</button>
+        </div> : null}
         {segment.canChangeStart !== false ? <label className="audio-property-row">
           <span>{t("audioClipStart")}</span>
           <input type="number" min="0" step="0.1" value={Number(segment.start.toFixed(1))} onChange={(event) => updateAudioSegment(segment.id, { start: Math.max(0, Number(event.target.value) || 0) })} />
@@ -1359,6 +1364,7 @@ export function VoicePanel({
   mobileInspectorSection = "",
   onCloseMobileInspector,
   updateSelectedTrackAudioSegment,
+  requestAdjustMusicRange,
   deleteSelectedTrackAudioSegment,
   updateAudioSegment,
   toggleAudioSegmentReverse,
@@ -1758,7 +1764,7 @@ export function VoicePanel({
 
         {isAvatarContext ? <AvatarContextPanel t={t} hasVisual={hasVisual} visualType={visualType} audioBlob={audioBlob} audioDuration={audioDuration} captionSegments={captionSegments} selectedVoice={selectedVoice} avatarJob={avatarJob} generateAvatarAcceptanceFrame={generateAvatarAcceptanceFrame} /> : null}
 
-        {isAudioClipContext ? <AudioClipContextPanel t={t} segment={{ ...audioPropertySegment, id: audioPropertySegment.id || audioPropertySegment.segmentId, track: audioPropertySegment.track || selectedTrack }} updateAudioSegment={selectedTrack === "audio" ? updateAudioSegment : updateSelectedTrackAudioSegment} toggleAudioSegmentReverse={toggleAudioSegmentReverse} deleteAudioSegment={selectedTrack === "audio" ? deleteAudioSegment : deleteSelectedTrackAudioSegment} downloadBlob={downloadBlob} requestedSection={mobileInspectorSection} voiceProfiles={voiceProfiles} onVoiceColorAssetReady={onVoiceColorAssetReady} onApplyVoiceColor={onApplyVoiceColor} onRestoreVoiceColor={onRestoreVoiceColor} /> : null}
+        {isAudioClipContext ? <AudioClipContextPanel t={t} segment={{ ...audioPropertySegment, id: audioPropertySegment.id || audioPropertySegment.segmentId, track: audioPropertySegment.track || selectedTrack }} updateAudioSegment={selectedTrack === "audio" ? updateAudioSegment : updateSelectedTrackAudioSegment} toggleAudioSegmentReverse={toggleAudioSegmentReverse} deleteAudioSegment={selectedTrack === "audio" ? deleteAudioSegment : deleteSelectedTrackAudioSegment} downloadBlob={downloadBlob} requestedSection={mobileInspectorSection} voiceProfiles={voiceProfiles} onVoiceColorAssetReady={onVoiceColorAssetReady} onApplyVoiceColor={onApplyVoiceColor} onRestoreVoiceColor={onRestoreVoiceColor} requestAdjustMusicRange={requestAdjustMusicRange} /> : null}
 
         {!isSmartContext && !isEffectsContext && !isCaptionContext && !isAvatarContext && !isAudioClipContext && !isVisualContext && !isStickerContext && !isOverlayContext && voiceTab === "synthesis" ? (
           <VoiceSynthesisPanel

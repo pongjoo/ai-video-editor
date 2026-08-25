@@ -11,6 +11,7 @@ import {
   ClosedCaptioning,
   Diamond,
   DownloadSimple,
+  FilmStrip,
   FrameCorners,
   MicrophoneStage,
   MusicNote,
@@ -98,6 +99,9 @@ export function MediaPanel({
   language = "en",
   onGeneratedVector,
   onOpenAiMusic,
+  onReplaceCurrentVisual,
+  canReplaceCurrentVisual = false,
+  onUseAsMusic,
 }) {
   const assets = mediaTab === "library" ? builtInAssets : userAssets;
   const [vectorCategory, setVectorCategory] = useState("all");
@@ -279,7 +283,14 @@ export function MediaPanel({
       ), document.body) : null}
 
       {previewAsset ? createPortal(
-        <AssetPreviewDialog asset={previewAsset} t={t} onClose={() => setPreviewAsset(null)} />,
+        <AssetPreviewDialog
+          asset={previewAsset}
+          t={t}
+          onClose={() => setPreviewAsset(null)}
+          onReplaceCurrentVisual={onReplaceCurrentVisual}
+          canReplaceCurrentVisual={canReplaceCurrentVisual}
+          onUseAsMusic={onUseAsMusic}
+        />,
         document.body,
       ) : null}
 
@@ -749,7 +760,7 @@ export function AiMusicGenerator({ language, music, embedded = false }) {
   );
 }
 
-function AssetPreviewDialog({ asset, t, onClose }) {
+function AssetPreviewDialog({ asset, t, onClose, onReplaceCurrentVisual, canReplaceCurrentVisual, onUseAsMusic }) {
   const mediaSrc = asset.type === "image" ? (asset.originalSrc || asset.src) : (asset.previewSrc || asset.src);
   const assetDisplayName = asset.nameKey ? t(asset.nameKey, asset.name) : asset.name;
   const assetMeta = asset.metaKey ? t(asset.metaKey, asset.meta) : asset.meta;
@@ -883,9 +894,23 @@ function AssetPreviewDialog({ asset, t, onClose }) {
             <img src={mediaSrc} alt={assetDisplayName} crossOrigin="anonymous" />
           )}
         </div>
-        {assetMeta || asset.blob ? (
+        {assetMeta || asset.blob || asset.type === "audio" || (canReplaceCurrentVisual && asset.type !== "audio") ? (
           <footer className="asset-preview-footer">
             {assetMeta ? <span>{assetMeta}</span> : <span />}
+            {canReplaceCurrentVisual && asset.type !== "audio" ? (
+              <button type="button" className="is-primary" onClick={() => {
+                onReplaceCurrentVisual?.(asset);
+                onClose();
+              }}>
+                <FilmStrip size={14} />替换当前片段
+              </button>
+            ) : null}
+            {asset.type === "audio" ? (
+              <button type="button" className="is-primary" onClick={() => {
+                onUseAsMusic?.(asset);
+                onClose();
+              }}><MusicNote size={14} />截取并用作背景音乐</button>
+            ) : null}
             {asset.blob ? (
               <button type="button" onClick={() => downloadMediaBlob(asset.blob, asset.name || "asset")}>
                 <DownloadSimple size={14} />{t("download", "下载")}

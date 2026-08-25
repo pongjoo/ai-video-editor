@@ -114,6 +114,9 @@ export function EditorSidebar({ model: d }) {
             mobilePanelOpen={d.mobilePanel === "tools"}
             language={d.activeLanguage}
             onGeneratedVector={d.handleGeneratedVector}
+            canReplaceCurrentVisual={Boolean(d.selectedVisualSegment)}
+            onReplaceCurrentVisual={d.requestReplaceCurrentVisual}
+            onUseAsMusic={d.requestUseAsMusic}
             onOpenAiMusic={() => {
               d.setSmartMode("ai-music");
               d.selectTool("smart");
