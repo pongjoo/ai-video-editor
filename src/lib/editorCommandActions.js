@@ -1,4 +1,3 @@
-import { saveLanguagePreference } from "../i18n.js";
 import { normalizeVoiceId } from "../config/editor.js";
 import { revokeVisionObjectUrls } from "./editorRuntime.js";
 import { createCaptionSegments } from "./timeline.js";
@@ -24,15 +23,6 @@ export function createEditorCommandActions(d) {
     if (toolId === "media") d.setSelectedTrack("image");
     if (toolId === "caption") d.setSelectedTrack("caption");
     if (toolId === "effects" && !["image", "overlay"].includes(d.selectedTrack)) d.setSelectedTrack("image");
-  }
-
-  function chooseInterfaceLanguage(languageId) {
-    saveLanguagePreference(languageId);
-    d.setIntroClosing(true);
-    window.setTimeout(() => {
-      d.setUiLanguage(languageId);
-      d.setIntroClosing(false);
-    }, 520);
   }
 
   function toggleTrackVisibility(track) {
@@ -63,7 +53,7 @@ export function createEditorCommandActions(d) {
   }
 
   return {
-    chooseInterfaceLanguage, clearAllVisionState, selectTool, toggleTrackLock,
+    clearAllVisionState, selectTool, toggleTrackLock,
     toggleTrackVisibility, useHistoryItem,
   };
 }

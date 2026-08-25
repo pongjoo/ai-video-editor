@@ -35,7 +35,6 @@ import {
   STICKER_PAGE_SIZE,
   VOICES,
 } from "../config/editor.js";
-import { APP_LANGUAGES } from "../i18n.js";
 import { AI_MUSIC_PRESETS, buildEnglishMusicPrompt } from "../lib/aiMusicPrompt.js";
 import {
   ensureCaptionFontLoaded,
@@ -65,44 +64,6 @@ import { Popover } from "./ui.jsx";
 import { SubjectEffectsWorkspace } from "./SubjectEffectsPanel.jsx";
 import { convertVoiceBlob, extractVoiceEmbedding, OPENVOICE_EMBEDDING_VERSION } from "../lib/openVoiceRuntime.js";
 import { getVoiceCloneTestSentence, synthesizeBaseVoice } from "../lib/baseVoiceSynthesis.js";
-
-export function LanguageIntro({ t, closing, onChoose }) {
-  return (
-    <div className={`language-intro ${closing ? "is-closing" : ""}`} role="dialog" aria-modal="true">
-      <div className="language-intro-card">
-        <div className="language-intro-preview" aria-hidden="true">
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="language-intro-heading">
-          <img src="/icons/timeline-studio-icon.svg" alt="" />
-          <span>
-            <strong>Timeline Studio</strong>
-            <small>{t("languageKicker")}</small>
-          </span>
-        </div>
-        <h1>
-          <span className="language-title-en">Choose interface language</span>
-          <span className="language-title-local">{t("languageTitle")}</span>
-        </h1>
-        <span className="language-intro-copy">
-          <strong>Pick a language. This choice will be saved for next time.</strong>
-          <span>{t("languageSubtitle")}</span>
-        </span>
-        <div className="language-grid">
-          {APP_LANGUAGES.map((language) => (
-            <button type="button" key={language.id} onClick={() => onChoose(language.id)}>
-              <strong>{language.nativeName}</strong>
-              <span>{language.hint}</span>
-            </button>
-          ))}
-        </div>
-        <small className="language-intro-footnote">{t("languageSaved")}</small>
-      </div>
-    </div>
-  );
-}
 
 export function MediaPanel({
   t,

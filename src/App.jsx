@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "@phosphor-icons/react";
 
-import { LanguageIntro } from "./components/panels.jsx";
 import { PreviewStage } from "./components/PreviewStage.jsx";
 import { VoicePanel } from "./components/VoicePanel.jsx";
 import { Timeline } from "./components/Timeline.jsx";
@@ -142,7 +141,6 @@ export function App() {
     setMobilePanelClosing(false);
     setMobilePanel(nextPanel);
   };
-  const [introClosing, setIntroClosing] = useState(false);
   const {
     captionPlacement, captionPosition, captionSegments, captionSize, captionStyle,
     captionsEnabled, script, selectedSegmentId, setCaptionPlacement,
@@ -272,7 +270,6 @@ export function App() {
 
     return activeLanguage !== "zh" && option?.nameEn ? option.nameEn : translateOptionName(activeLanguage, name);
   };
-  const shouldShowLanguageIntro = !uiLanguage;
   const requestFirstVisualGuide = () => {
     const isMobile = window.matchMedia?.(FIRST_VISUAL_GUIDE_MOBILE_QUERY).matches ?? false;
     if (!canShowFirstVisualGuide({
@@ -766,12 +763,12 @@ export function App() {
     : selectedAudioToolTarget && separateAudioClipVocals(selectedAudioToolTarget);
 
   const {
-    chooseInterfaceLanguage, clearAllVisionState, selectTool, toggleTrackLock,
+    clearAllVisionState, selectTool, toggleTrackLock,
     toggleTrackVisibility, useHistoryItem,
   } = createEditorCommandActions({
     notify, replaceAudio, script, selectedTrack, setActiveTool, setAvatarPanelOpen, setCaptionSegments,
-    setIntroClosing, setScript, setSelectedSegmentId, setSelectedTrack,
-    setSelectedVoiceId, setTrackLocks, setTrackVisibility, setUiLanguage,
+    setScript, setSelectedSegmentId, setSelectedTrack,
+    setSelectedVoiceId, setTrackLocks, setTrackVisibility,
     setVisionJob, setVisionRecords, setVoiceTab, visionAbortControllerRef,
     visionJobGenerationRef, visionObjectUrlsRef,
   });
@@ -1818,7 +1815,7 @@ export function App() {
         canceling={exportPhase === t("exportCanceling")}
         t={t}
       />
-      {showFirstVisualGuide && !shouldShowLanguageIntro ? (
+      {showFirstVisualGuide ? (
         <FirstVisualGuide
           language={activeLanguage}
           onClose={() => setShowFirstVisualGuide(false)}
@@ -1827,9 +1824,6 @@ export function App() {
             setShowFirstVisualGuide(false);
           }}
         />
-      ) : null}
-      {shouldShowLanguageIntro ? (
-        <LanguageIntro t={t} closing={introClosing} onChoose={chooseInterfaceLanguage} />
       ) : null}
       {toast ? <div className="toast">{toast}</div> : null}
     </main>

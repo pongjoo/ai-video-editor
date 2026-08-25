@@ -10,6 +10,8 @@ public/models/
 
 # local QA captures and generated media
 AGENTS.md
+.playwright-cli/
+output/playwright/
 
 # local package/cache files
 .npm-cache/
