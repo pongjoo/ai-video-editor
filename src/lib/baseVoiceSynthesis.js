@@ -23,39 +23,46 @@ export function getVoiceCloneTestSentence(voice) {
   return TEST_SENTENCES[voice?.language] || TEST_SENTENCES.English;
 }
 
-export async function synthesizeBaseVoice({ voice, text, speed = 1, onProgress, onStatus, notify, t }) {
-  const prepared = prepareTextForVoice(text, voice);
+export async function synthesizeBaseVoice({ voice, text, speed = 1, nativeReference = null, onProgress, onStatus, notify, t }) {
+  const activeVoice = nativeReference ? { ...voice, engine: "hojo" } : voice;
+  const prepared = prepareTextForVoice(text, activeVoice);
   if (prepared.warningKey) notify?.(t?.(prepared.warningKey) || prepared.warningKey);
   let blob;
-  if (voice.engine === "piper") {
-    const builtInPinyinVoice = isBuiltInPinyinVoice(voice.id);
+  if (activeVoice.engine === "piper") {
+    const builtInPinyinVoice = isBuiltInPinyinVoice(activeVoice.id);
     const tts = builtInPinyinVoice ? null : await import("@diffusionstudio/vits-web");
-    if (tts && await clearPiperCacheIfStorageTight(tts, voice.id)) notify?.(t?.("ttsNoticePiperCacheCleared") || "ttsNoticePiperCacheCleared");
-    onStatus?.(voice.language === "中文" ? "ttsStatusLoadingChineseModel" : "ttsStatusPreparingModel");
+    if (tts && await clearPiperCacheIfStorageTight(tts, activeVoice.id)) notify?.(t?.("ttsNoticePiperCacheCleared") || "ttsNoticePiperCacheCleared");
+    onStatus?.(activeVoice.language === "中文" ? "ttsStatusLoadingChineseModel" : "ttsStatusPreparingModel");
     const progress = (event) => {
       if (event?.phase === "initializing") onStatus?.("ttsStatusInitializingModel");
       if (event?.phase === "generating" || event?.backend) onStatus?.(event.backend === "webgpu" ? "ttsStatusGeneratingWebGpu" : "ttsStatusGeneratingWasm");
       if (event?.total) onProgress?.(Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100))));
     };
-    const input = { text: prepared.text, voiceId: voice.id, speed };
+    const input = { text: prepared.text, voiceId: activeVoice.id, speed };
     try { blob = await predictPiperVoice(tts, input, progress); }
     catch (error) {
       if (!isStorageQuotaError(error)) throw error;
       onStatus?.("ttsStatusClearingCache"); await tts?.flush?.(); blob = await predictPiperVoice(tts, input, progress);
     }
-  } else if (voice.engine === "hojo") {
+  } else if (activeVoice.engine === "hojo") {
     onStatus?.("ttsStatusPreparingModel");
-    blob = await predictHojoVoice({ text: prepared.text, voiceId: voice.id, speed }, (event) => {
+    blob = await predictHojoVoice({
+      text: prepared.text,
+      voiceId: activeVoice.id,
+      speed,
+      referenceText: nativeReference?.text,
+      referenceCodes: nativeReference?.codes,
+    }, (event) => {
       if (event?.backend) onStatus?.(event.backend === "wasm" ? "ttsStatusGeneratingWasm" : "ttsStatusGeneratingWebGpu");
       if (Number.isFinite(event?.progress)) onProgress?.(event.progress);
     });
-  } else if (voice.engine === "mms") {
+  } else if (activeVoice.engine === "mms") {
     onStatus?.("ttsStatusPreparingModel");
-    blob = await predictMmsVoice({ text: prepared.text, voiceId: voice.id }, (event) => {
+    blob = await predictMmsVoice({ text: prepared.text, voiceId: activeVoice.id }, (event) => {
       if (event?.backend) onStatus?.("ttsStatusGeneratingWasm");
       if (Number.isFinite(event?.progress)) onProgress?.(event.progress);
     });
-  } else if (voice.engine === "supertonic") {
+  } else if (activeVoice.engine === "supertonic") {
     onStatus?.("ttsStatusPreparingModel");
     const { predictSupertonicVoice } = await import("./supertonicVoiceRuntime.js");
     blob = await predictSupertonicVoice({ text: prepared.text, speed }, (event) => {
@@ -65,7 +72,7 @@ export async function synthesizeBaseVoice({ voice, text, speed = 1, onProgress, 
   } else {
     onStatus?.("ttsStatusLoadingKokoro");
     await clearKokoroVoiceCacheIfStorageTight();
-    blob = await predictKokoroVoice({ text: prepared.text, voiceId: voice.id, speed }, (event) => {
+    blob = await predictKokoroVoice({ text: prepared.text, voiceId: activeVoice.id, speed }, (event) => {
       if (event?.backend) onStatus?.("ttsStatusGeneratingWasm");
       if (Number.isFinite(event?.progress)) onProgress?.(event.progress);
     });

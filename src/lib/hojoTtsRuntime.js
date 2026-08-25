@@ -1,5 +1,6 @@
 import { voiceModelBaseUrls } from "../config/voiceModels.js";
 import { orderModelUrlsForNetwork } from "./modelSources.js";
+import { HOJO_REFERENCE_SAMPLE_RATE, validateHojoReferenceSamples } from "./hojoReferenceAudio.js";
 import { prepareVoiceModelStorage } from "./voiceModelStorage.js";
 
 const MODEL_PATH = "hojo-tts-light-80m-zh-2voices-fp16-v1";
@@ -46,7 +47,7 @@ async function ensureWorker(onProgress) {
         worker.onmessage = (event) => {
           const message = event.data || {};
           if (message.type === "progress") {
-            broadcastProgress({ phase: "initializing", backend: "webgpu+wasm", progress: Math.max(0, Math.min(99, message.value || 0)) });
+            broadcastProgress({ phase: message.stage || "initializing", backend: "webgpu+wasm", progress: Math.max(0, Math.min(99, message.value || 0)) });
           } else if (message.type === "mirror-fallback") {
             broadcastProgress({ phase: "initializing", backend: "webgpu+wasm", mirrorFallback: true });
           } else if (message.type === "ready") {
@@ -57,6 +58,11 @@ async function ensureWorker(onProgress) {
             if (!request) return;
             pending.delete(message.requestId);
             request.resolve(new Blob([message.wav], { type: "audio/wav" }));
+          } else if (message.type === "reference") {
+            const request = pending.get(message.requestId);
+            if (!request) return;
+            pending.delete(message.requestId);
+            request.resolve(Int32Array.from(message.codes || []));
           } else if (message.type === "cancelled") {
             for (const request of pending.values()) request.reject(new DOMException("Cancelled", "AbortError"));
             pending.clear();
@@ -92,7 +98,8 @@ async function ensureWorker(onProgress) {
 
 export async function predictHojoVoice(input, onProgress) {
   await ensureWorker(onProgress);
-  const voice = VOICE_IDS[input.voiceId];
+  const hasNativeReference = Boolean(input.referenceText?.trim() && input.referenceCodes?.length);
+  const voice = VOICE_IDS[input.voiceId] || (hasNativeReference ? "zh_f_qinglan" : "");
   if (!voice) throw new Error(`UNKNOWN_HOJO_VOICE:${input.voiceId}`);
   const requestId = `hojo-${Date.now()}-${requestCounter += 1}`;
   onProgress?.({ phase: "generating", backend: "webgpu+wasm", progress: 1 });
@@ -102,7 +109,48 @@ export async function predictHojoVoice(input, onProgress) {
       resolve: (value) => { if (onProgress) progressListeners.delete(onProgress); resolve(value); },
       reject: (error) => { if (onProgress) progressListeners.delete(onProgress); reject(error); },
     });
-    worker.postMessage({ type: "generate", requestId, text: input.text, voice, seed: input.seed ?? 42 });
+    worker.postMessage({
+      type: "generate", requestId, text: input.text, voice, seed: input.seed ?? 42,
+      referenceText: input.referenceText || "",
+      referenceCodes: input.referenceCodes ? Int32Array.from(input.referenceCodes) : null,
+    });
+  });
+}
+
+async function decodeReferenceMono(blob) {
+  const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+  const Offline = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  if (!Context || !Offline) throw new Error("当前浏览器不支持本地音频解码");
+  const decoder = new Context();
+  try {
+    const source = await decoder.decodeAudioData((await blob.arrayBuffer()).slice(0));
+    const length = Math.max(1, Math.ceil(source.duration * HOJO_REFERENCE_SAMPLE_RATE));
+    const offline = new Offline(1, length, HOJO_REFERENCE_SAMPLE_RATE);
+    const node = offline.createBufferSource();
+    node.buffer = source;
+    node.connect(offline.destination);
+    node.start();
+    const rendered = await offline.startRendering();
+    return validateHojoReferenceSamples(
+      Float32Array.from(rendered.getChannelData(0)),
+      HOJO_REFERENCE_SAMPLE_RATE,
+    );
+  } finally {
+    await decoder.close();
+  }
+}
+
+export async function encodeHojoReference(blob, onProgress) {
+  const samples = await decodeReferenceMono(blob);
+  await ensureWorker(onProgress);
+  const requestId = `hojo-reference-${Date.now()}-${requestCounter += 1}`;
+  if (onProgress) progressListeners.add(onProgress);
+  return new Promise((resolve, reject) => {
+    pending.set(requestId, {
+      resolve: (value) => { if (onProgress) progressListeners.delete(onProgress); resolve(value); },
+      reject: (error) => { if (onProgress) progressListeners.delete(onProgress); reject(error); },
+    });
+    worker.postMessage({ type: "encode-reference", requestId, samples }, [samples.buffer]);
   });
 }
 

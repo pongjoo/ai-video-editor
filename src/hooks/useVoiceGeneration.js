@@ -7,6 +7,7 @@ import {
   applyVoiceOutputGain, convertVoiceBlob, extractVoiceEmbedding, OPENVOICE_EMBEDDING_VERSION,
 } from "../lib/openVoiceRuntime.js";
 import { synthesizeBaseVoice } from "../lib/baseVoiceSynthesis.js";
+import { resolveVoiceGenerationPlan } from "../lib/voiceGenerationPlan.js";
 
 export function useVoiceGeneration(d) {
   return useCallback(async (captionSegment = null) => {
@@ -17,10 +18,11 @@ export function useVoiceGeneration(d) {
     if (!rawText || d.status === "generating" || d.status === "captioning") return;
     d.setVoiceTab("synthesis"); d.setStatus("generating"); d.setStatusText("ttsStatusPreparingModel"); d.setProgress(6);
     try {
-      const sentenceSegments = d.selectedVoice.engine === "hojo"
+      const generationPlan = resolveVoiceGenerationPlan(d.selectedVoice, d.selectedVoiceProfile);
+      const sentenceSegments = generationPlan.voice.engine === "hojo"
         ? splitTextAtSentenceEnd(rawText)
         : [rawText];
-      let targetEmbedding = d.selectedVoiceProfile?.embedding;
+      let targetEmbedding = generationPlan.openVoiceEmbedding;
       if (targetEmbedding) {
         if (
           d.selectedVoiceProfile.embeddingVersion !== OPENVOICE_EMBEDDING_VERSION
@@ -48,7 +50,9 @@ export function useVoiceGeneration(d) {
             .replace("{total}", sentenceSegments.length));
         }
         let { blob } = await synthesizeBaseVoice({
-          voice: d.selectedVoice, text: sentence, speed: d.speed, notify: d.notify, t: d.t,
+          voice: generationPlan.voice, text: sentence, speed: d.speed,
+          nativeReference: generationPlan.nativeReference,
+          notify: d.notify, t: d.t,
           onStatus: sentenceSegments.length > 1 ? undefined : d.setStatusText,
           onProgress: (value) => {
             const overall = 8 + ((index + Math.max(0, Math.min(100, value)) / 100) / sentenceSegments.length) * 82;

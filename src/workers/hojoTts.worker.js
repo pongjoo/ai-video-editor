@@ -2,6 +2,12 @@ import * as ort from "onnxruntime-web/webgpu";
 import ortWasmMjsUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url";
 import ortWasmUrl from "onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url";
 import { PreTrainedTokenizer } from "@huggingface/transformers";
+import {
+  createHojoEncoderInput,
+  HOJO_REFERENCE_SAMPLE_RATE,
+  normalizeHojoReferenceCodes,
+  validateHojoReferenceSamples,
+} from "../lib/hojoReferenceAudio.js";
 
 const LAYERS = 17;
 const HEAD = 128;
@@ -15,6 +21,8 @@ let tokenizer;
 let idToCode;
 let speechEndId;
 let sessions;
+let modelBundle;
+let encoderSessionPromise;
 let backend = "";
 let cancelled = false;
 let mirrorBaseUrls = [];
@@ -159,11 +167,35 @@ async function createSessions(bundle) {
   return { llm, decoder };
 }
 
+async function getEncoderSession() {
+  if (!encoderSessionPromise) {
+    encoderSessionPromise = (async () => {
+      const artifact = modelBundle?.manifest?.graphs?.encoder;
+      if (!artifact || !modelBundle?.baseUrl) throw new Error("HOJO_REFERENCE_ENCODER_UNAVAILABLE");
+      let loaded = 0;
+      const bytes = await assembleArtifact(modelBundle.baseUrl, artifact, (chunkBytes) => {
+        loaded += chunkBytes;
+        postProgress("下载 Hojo 原生克隆编码器", Math.min(58, 8 + (loaded / artifact.bytes) * 50));
+      });
+      postProgress("初始化 Hojo 原生克隆编码器", 62);
+      return ort.InferenceSession.create(bytes, {
+        executionProviders: ["wasm"],
+        graphOptimizationLevel: "all",
+      });
+    })().catch((error) => {
+      encoderSessionPromise = undefined;
+      throw error;
+    });
+  }
+  return encoderSessionPromise;
+}
+
 async function load() {
   if (sessions) return;
   const started = performance.now();
   postProgress("读取模型清单", 2);
   const bundle = await loadFromMirrors();
+  modelBundle = bundle;
   buildTokenizerTables(bundle);
   const referenceCodes = jsonResource(bundle, "reference-codes.json");
   postProgress("初始化高性能 WebGPU", 52);
@@ -182,6 +214,30 @@ function promptFor(text, reference) {
   const codes = reference.codes.map((code) => `[${code}]`).join("");
   return `[ref_text_start]${reference.text}[ref_text_end] [target_text_start]${text}[target_text_end]`
     + `[ref_speech_start]${codes}[ref_speech_end][target_speech_start]`;
+}
+
+async function encodeReference(samples) {
+  validateHojoReferenceSamples(samples, HOJO_REFERENCE_SAMPLE_RATE);
+  const encoder = await getEncoderSession();
+  const inputName = encoder.inputNames[0];
+  const inputMetadata = encoder.inputMetadata[0];
+  const inputType = inputMetadata?.type || "float32";
+  const input = createHojoEncoderInput(samples, inputType, inputMetadata?.shape?.length || 3);
+  postProgress("提取 Hojo 参考语音编码", 74);
+  const tensor = new ort.Tensor(input.type, input.data, input.dims);
+  try {
+    const result = await encoder.run({ [inputName]: tensor });
+    const output = result[encoder.outputNames[0]];
+    try {
+      const codes = normalizeHojoReferenceCodes(output.data);
+      postProgress("Hojo 原生音色编码完成", 100);
+      return codes;
+    } finally {
+      output.dispose();
+    }
+  } finally {
+    tensor.dispose();
+  }
 }
 
 function mulberry32(seed) {
@@ -305,10 +361,12 @@ function wavBuffer(samples) {
   return buffer;
 }
 
-async function generate(text, voiceId, seed) {
+async function generate(text, voiceId, seed, nativeReference = null) {
   if (!sessions) await load();
   cancelled = false;
-  const reference = builtInVoices.get(voiceId);
+  const reference = nativeReference?.text && nativeReference?.codes?.length
+    ? { text: nativeReference.text, codes: [...nativeReference.codes] }
+    : builtInVoices.get(voiceId);
   if (!reference) throw new Error(`未知音色：${voiceId}`);
   const started = performance.now();
   const encoded = await tokenizer(promptFor(text, reference), { add_special_tokens: true });
@@ -346,8 +404,15 @@ self.onmessage = async ({ data }) => {
       if (!mirrorBaseUrls.length) throw new Error("MISSING_MODEL_MIRRORS");
       await load();
     }
+    if (data.type === "encode-reference") {
+      const codes = await encodeReference(data.samples);
+      postMessage({ type: "reference", requestId: data.requestId, codes }, [codes.buffer]);
+    }
     if (data.type === "generate") {
-      const result = await generate(data.text, data.voice, data.seed);
+      const result = await generate(data.text, data.voice, data.seed, {
+        text: String(data.referenceText || "").trim(),
+        codes: data.referenceCodes,
+      });
       postMessage({ type: "audio", requestId: data.requestId, ...result }, [result.wav]);
     }
   } catch (error) {
