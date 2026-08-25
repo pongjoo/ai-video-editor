@@ -33,6 +33,12 @@ export default defineConfig({
   },
   server: {
     headers: isolationHeaders,
+    proxy: {
+      "/api": {
+        target: "http://127.0.0.1:2348",
+        changeOrigin: true,
+      },
+    },
     warmup: {
       clientFiles: ["./src/main.jsx"],
     },

@@ -1,13 +1,38 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_SCRIPT, DEFAULT_TIMELINE_DURATION_SECONDS, normalizeVoiceId, RATIO_OPTIONS, VOICES } from "../config/editor.js";
 import { decodeWaveform, downloadBlob } from "../lib/media.js";
 import { createProjectArchive, readProjectArchive, readProjectFileAsText, resolveProjectVisualMedia } from "../lib/projectArchive.js";
 import { createCaptionSegments, getImageThumbnailCount, getVisualSegmentsTotal } from "../lib/timeline.js";
 import { normalizeSmartFrame } from "../lib/smartFrame.js";
 import { normalizeTrackLocks, normalizeTrackVisibility } from "../lib/projectTrackState.js";
+import {
+  getEditorSessionId,
+  loadEditorSessionArchive,
+  saveEditorSessionArchive,
+} from "../lib/editorSessionBridge.js";
 
 export function useProjectFiles(deps) {
   const commandStateRef = useRef({ schemaVersion: 1, revision: 0, appliedOperationIds: [] });
+  const editorSessionId = useRef(getEditorSessionId()).current;
+  const initialBridgeState = useRef({
+    isActive: Boolean(editorSessionId),
+    sessionId: editorSessionId,
+    state: editorSessionId ? "loading" : "inactive",
+    revision: 0,
+    error: "",
+  }).current;
+  const [editorSessionBridge, setEditorSessionBridgeState] = useState(initialBridgeState);
+  const editorSessionBridgeRef = useRef(initialBridgeState);
+  const importProjectRef = useRef(null);
+  const notifyRef = useRef(deps.notify);
+  notifyRef.current = deps.notify;
+  const setEditorSessionBridge = useCallback((update) => {
+    setEditorSessionBridgeState((current) => {
+      const next = typeof update === "function" ? update(current) : update;
+      editorSessionBridgeRef.current = next;
+      return next;
+    });
+  }, []);
   const getProjectSnapshot = useCallback(() => {
     const visualSegments = deps.visualSegments.map(({ blob, trackFrames, src, cutoutVisual, enhancement: _enhancement, ...segment }) => segment);
     const visualOverlaySegments = deps.visualOverlaySegments.map(({ blob, src, ...segment }) => segment);
@@ -29,21 +54,23 @@ export function useProjectFiles(deps) {
     };
   }, [deps]);
 
+  const createPortableArchive = useCallback(() => createProjectArchive({
+    project: getProjectSnapshot(), visualSegments: [...deps.visualSegments, ...deps.visualOverlaySegments],
+    audioSegments: deps.audioSegments,
+    audio: deps.audioBlob ? { blob: deps.audioBlob, name: "ai-voiceover" } : null,
+    sourceAudio: deps.sourceAudioBlob ? { blob: deps.sourceAudioBlob, name: deps.sourceAudioName || "source-audio" } : null,
+    music: deps.musicBlob ? { blob: deps.musicBlob, name: deps.musicName || "background-music" } : null,
+  }), [deps, getProjectSnapshot]);
+
   const handleExportProject = useCallback(async () => {
     deps.setShowFileMenu(false);
     try {
       deps.notify("正在打包工程与媒体素材…");
-      const archive = await createProjectArchive({
-        project: getProjectSnapshot(), visualSegments: [...deps.visualSegments, ...deps.visualOverlaySegments],
-        audioSegments: deps.audioSegments,
-        audio: deps.audioBlob ? { blob: deps.audioBlob, name: "ai-voiceover" } : null,
-        sourceAudio: deps.sourceAudioBlob ? { blob: deps.sourceAudioBlob, name: deps.sourceAudioName || "source-audio" } : null,
-        music: deps.musicBlob ? { blob: deps.musicBlob, name: deps.musicName || "background-music" } : null,
-      });
+      const archive = await createPortableArchive();
       downloadBlob(archive, "AI-配音项目.timeline");
       deps.notify("工程包已导出（含媒体素材）");
     } catch (error) { deps.notify(error instanceof Error ? `工程导出失败：${error.message}` : "工程导出失败"); }
-  }, [deps, getProjectSnapshot]);
+  }, [createPortableArchive, deps]);
 
   const handleNewProject = useCallback(() => {
     if (!window.confirm("新建工程将清空当前时间线，是否继续？")) return;
@@ -59,6 +86,7 @@ export function useProjectFiles(deps) {
 
   const handleImportProject = useCallback(async (file) => {
     if (!file) { deps.projectFileInputRef.current?.click(); return; }
+    let imported = false;
     try {
       let archive;
       try { archive = await readProjectArchive(file); }
@@ -144,9 +172,75 @@ export function useProjectFiles(deps) {
       deps.setSourceAudioAssetId(data.sourceAudioAssetId || ""); deps.setSourceAudioLinked(data.sourceAudioLinked !== false);
       deps.setCurrentTime(0); deps.clearAllVisionState(); deps.setShowFileMenu(false);
       deps.notify(archive.legacy ? "旧版工程已导入；请重新添加未嵌入的本地媒体，然后导出为 .timeline 工程包" : "工程包已导入，媒体素材已恢复");
-    } catch (error) { deps.notify(`无法读取工程文件${error instanceof Error && error.message ? `：${error.message}` : ""}`); }
+      imported = true;
+    } catch (error) {
+      deps.notify(`无法读取工程文件${error instanceof Error && error.message ? `：${error.message}` : ""}`);
+    }
     if (deps.projectFileInputRef.current) deps.projectFileInputRef.current.value = "";
+    return imported;
   }, [deps]);
 
-  return { handleExportProject, handleImportProject, handleNewProject };
+  importProjectRef.current = handleImportProject;
+
+  useEffect(() => {
+    if (!editorSessionId) return undefined;
+    let cancelled = false;
+    setEditorSessionBridge((current) => ({ ...current, state: "loading", error: "" }));
+    void (async () => {
+      try {
+        const loaded = await loadEditorSessionArchive(editorSessionId);
+        if (cancelled) return;
+        const file = new File(
+          [loaded.archive],
+          `${editorSessionId}-r${loaded.session.revision}.timeline`,
+          { type: "application/zip" },
+        );
+        const imported = await importProjectRef.current?.(file);
+        if (cancelled) return;
+        if (!imported) throw new Error("工程包导入失败");
+        setEditorSessionBridge((current) => ({
+          ...current,
+          state: "ready",
+          revision: loaded.session.revision,
+          error: "",
+        }));
+        notifyRef.current(`已载入巨匠精编工程 R${loaded.session.revision}`);
+      } catch (error) {
+        if (cancelled) return;
+        const message = error instanceof Error ? error.message : "精编工程载入失败";
+        setEditorSessionBridge((current) => ({ ...current, state: "error", error: message }));
+        notifyRef.current(`精编工程载入失败：${message}`);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [editorSessionId, setEditorSessionBridge]);
+
+  const handleSaveToHost = useCallback(async () => {
+    const bridge = editorSessionBridgeRef.current;
+    if (!bridge.sessionId || bridge.revision < 1 || bridge.state === "saving") return;
+    setEditorSessionBridge((current) => ({ ...current, state: "saving", error: "" }));
+    try {
+      deps.notify("正在保存精编工程到巨匠…");
+      const archive = await createPortableArchive();
+      const saved = await saveEditorSessionArchive(bridge.sessionId, bridge.revision, archive);
+      setEditorSessionBridge((current) => ({
+        ...current,
+        state: "ready",
+        revision: saved.revision,
+        error: "",
+      }));
+      deps.notify(`精编工程已保存为 R${saved.revision}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "保存失败";
+      setEditorSessionBridge((current) => ({ ...current, state: "error", error: message }));
+      deps.notify(`保存到巨匠失败：${message}`);
+    }
+  }, [createPortableArchive, deps, setEditorSessionBridge]);
+
+  return {
+    editorSessionBridge: { ...editorSessionBridge, handleSaveToHost },
+    handleExportProject,
+    handleImportProject,
+    handleNewProject,
+  };
 }

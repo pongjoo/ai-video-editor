@@ -1200,7 +1200,7 @@ export function App() {
     return { ...overlay, depthAnalysis: resolveDepthAnalysisAtTime(depthRecord, sourceTime) };
   }), [currentTime, depthRecords, previewVisualOverlays]);
 
-  const { handleExportProject, handleImportProject, handleNewProject } = useProjectFiles({
+  const { editorSessionBridge, handleExportProject, handleImportProject, handleNewProject } = useProjectFiles({
     audioBlob, audioDuration, audioSegments, captionPlacement, captionPosition, captionSegments, captionSize,
     captionStyle, captionsEnabled, captionStyleFallback: captionStyle, clearAllVisionState,
     clearAudioTrack, clearImageTrack, clearMusicTrack, clearSourceAudioTrack, fitMode,
@@ -1342,6 +1342,7 @@ export function App() {
         handleExportProject={handleExportProject}
         handleImportProject={handleImportProject}
         projectFileInputRef={projectFileInputRef}
+        editorSessionBridge={editorSessionBridge}
       />
 
       <section className={`editor-grid ${compactRail ? "is-compact-rail" : ""}`}>

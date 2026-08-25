@@ -25,6 +25,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
+    "test:bridge": "node --test src/lib/editorSessionBridge.test.js",
     "check": "npm run lint && npm run typecheck && npm run build"
   },
   "dependencies": {

@@ -4,6 +4,7 @@ import {
   ArrowCounterClockwise,
   CaretDown,
   CircleNotch,
+  CloudArrowUp,
   Database,
   DiscordLogo,
   FileArrowDown,
@@ -66,6 +67,7 @@ export function Topbar({
   handleExportProject,
   handleImportProject,
   projectFileInputRef,
+  editorSessionBridge,
 }) {
   const exportAnchorRef = useRef(null);
   const settingsAnchorRef = useRef(null);
@@ -213,6 +215,24 @@ export function Topbar({
       </div>
 
       <div className="topbar-actions">
+        {editorSessionBridge?.isActive ? (
+          <button
+            className="preview-button"
+            type="button"
+            disabled={editorSessionBridge.state === "loading" || editorSessionBridge.state === "saving" || editorSessionBridge.revision < 1}
+            title={editorSessionBridge.error || "把当前可编辑工程保存回巨匠视频混剪"}
+            onClick={editorSessionBridge.handleSaveToHost}
+          >
+            {editorSessionBridge.state === "loading" || editorSessionBridge.state === "saving"
+              ? <CircleNotch className="is-spinning" size={16} />
+              : <CloudArrowUp size={16} weight="bold" />}
+            {editorSessionBridge.state === "loading"
+              ? "正在载入精编工程"
+              : editorSessionBridge.state === "saving"
+                ? "正在保存"
+                : `保存到巨匠 · R${editorSessionBridge.revision}`}
+          </button>
+        ) : null}
         <nav className="topbar-community-links" aria-label={t("communityLinks", "社区链接")}>
           <a
             href={COMMUNITY_LINKS.discord}
