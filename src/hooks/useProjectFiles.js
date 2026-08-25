@@ -27,11 +27,10 @@ export function useProjectFiles(deps) {
   const notifyRef = useRef(deps.notify);
   notifyRef.current = deps.notify;
   const setEditorSessionBridge = useCallback((update) => {
-    setEditorSessionBridgeState((current) => {
-      const next = typeof update === "function" ? update(current) : update;
-      editorSessionBridgeRef.current = next;
-      return next;
-    });
+    const current = editorSessionBridgeRef.current;
+    const next = typeof update === "function" ? update(current) : update;
+    editorSessionBridgeRef.current = next;
+    setEditorSessionBridgeState(next);
   }, []);
   const getProjectSnapshot = useCallback(() => {
     const visualSegments = deps.visualSegments.map(({ blob, trackFrames, src, cutoutVisual, enhancement: _enhancement, ...segment }) => segment);
@@ -190,6 +189,11 @@ export function useProjectFiles(deps) {
       try {
         const loaded = await loadEditorSessionArchive(editorSessionId);
         if (cancelled) return;
+        setEditorSessionBridge((current) => ({
+          ...current,
+          revision: loaded.session.revision,
+          error: "",
+        }));
         const file = new File(
           [loaded.archive],
           `${editorSessionId}-r${loaded.session.revision}.timeline`,
