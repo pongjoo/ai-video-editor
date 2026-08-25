@@ -153,3 +153,8 @@ export function getMusicSegmentSourceTime(segment, timelineTime) {
       : Math.min(sourceLocalTime, sourceDuration || sourceLocalTime)
   );
 }
+
+export function getSourceRangePreviewLabel(kind, playing = false) {
+  if (kind === "music") return playing ? "暂停试听" : "试听选中部分";
+  return playing ? "暂停预览" : "预览选中部分";
+}

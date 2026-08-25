@@ -5,6 +5,7 @@ import {
   createAutoMusicSegment,
   createManualMusicSegment,
   createReplacementVisualSegment,
+  getSourceRangePreviewLabel,
   getMusicSegmentSourceTime,
   normalizeFixedSourceRange,
 } from "./sourceRangeSelection.js";
@@ -111,4 +112,11 @@ test("auto music ends with the video while manual music keeps an independent len
   assert.equal(manual.duration, 12);
   assert.equal(manual.sourceStart, 40);
   assert.equal(manual.followVideoDuration, false);
+});
+
+test("video uses preview wording while music keeps listening wording", () => {
+  assert.equal(getSourceRangePreviewLabel("video"), "预览选中部分");
+  assert.equal(getSourceRangePreviewLabel("video", true), "暂停预览");
+  assert.equal(getSourceRangePreviewLabel("music"), "试听选中部分");
+  assert.equal(getSourceRangePreviewLabel("music", true), "暂停试听");
 });

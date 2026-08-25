@@ -3,7 +3,7 @@ import { FilmStrip, MusicNote, Pause, Play, X } from "@phosphor-icons/react";
 
 import { formatTime } from "../lib/timeline.js";
 import { getVideoTrackFrameSource } from "../lib/videoTrackFrames.js";
-import { normalizeFixedSourceRange } from "../lib/sourceRangeSelection.js";
+import { getSourceRangePreviewLabel, normalizeFixedSourceRange } from "../lib/sourceRangeSelection.js";
 
 function clamp(value, minimum, maximum) {
   return Math.max(minimum, Math.min(maximum, value));
@@ -158,7 +158,7 @@ export function SourceRangeDialog({
         <footer>
           <button type="button" className="source-range-preview-button" onClick={previewSelection}>
             {playing ? <Pause size={17} weight="fill" /> : <Play size={17} weight="fill" />}
-            {playing ? "暂停试听" : "试听选中部分"}
+            {getSourceRangePreviewLabel(kind, playing)}
           </button>
           <div><button type="button" onClick={onClose}>取消</button><button type="button" className="is-primary" onClick={() => onConfirm(range)}>确认使用</button></div>
         </footer>
