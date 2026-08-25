@@ -62,8 +62,11 @@ import { getVisualPropertyTabIds } from "../lib/visualPropertyTabs.js";
 import { COLOR_GRADE_KEYFRAME_KEYS, DEFAULT_COLOR_GRADE, getColorGradeProperty, normalizeColorGrade, resolveColorGrade } from "../lib/colorGrade.js";
 import { Popover } from "./ui.jsx";
 import { SubjectEffectsWorkspace } from "./SubjectEffectsPanel.jsx";
-import { convertVoiceBlob, extractVoiceEmbedding, OPENVOICE_EMBEDDING_VERSION } from "../lib/openVoiceRuntime.js";
+import { convertVoiceBlob, extractVoiceEmbedding } from "../lib/openVoiceRuntime.js";
 import { getVoiceCloneTestSentence, synthesizeBaseVoice } from "../lib/baseVoiceSynthesis.js";
+import { encodeHojoReference } from "../lib/hojoTtsRuntime.js";
+import { createVoiceCloneProfile } from "../lib/voiceCloneProfile.js";
+import { HOJO_NATIVE_CLONE_ENGINE } from "../lib/voiceGenerationPlan.js";
 
 export function MediaPanel({
   t,
@@ -2296,6 +2299,8 @@ export function VoiceSynthesisPanel({
   clearSelectedVoiceProfile,
   t,
 }) {
+  const usingHojo = selectedVoice.engine === "hojo"
+    || selectedVoiceProfile?.cloneEngine === HOJO_NATIVE_CLONE_ENGINE;
   const voiceLanguages = useMemo(() => [...new Set(VOICES.map((voice) => voice.language))], []);
   const voiceSampleRef = useRef(null);
   const previousVoiceSampleIdRef = useRef(selectedVoiceId);
@@ -2439,7 +2444,9 @@ export function VoiceSynthesisPanel({
         <div>
           <strong>{t("voiceSampleTitle", "音色样音")}</strong>
           <span>{selectedVoiceProfile
-            ? `${selectedVoiceProfile.name} · ${t("cloneLanguageFlow", "先合成所选语言，再转换为此音色")}`
+            ? `${selectedVoiceProfile.name} · ${selectedVoiceProfile.cloneEngine === HOJO_NATIVE_CLONE_ENGINE
+              ? t("cloneNativeLanguageFlow", "Hojo 直接按参考音色生成")
+              : t("cloneLanguageFlow", "先合成所选语言，再转换为此音色")}`
             : `${selectedVoice.name} · ${t("voiceSampleHint", "切换音色后试听对应的预生成样音")}`}</span>
         </div>
         <audio
@@ -2457,7 +2464,7 @@ export function VoiceSynthesisPanel({
           <label htmlFor="speed">{t("speed")}</label>
           <span>{speed.toFixed(2)} x</span>
         </div>
-        <input id="speed" type="range" min="0.7" max="1.3" step="0.05" value={selectedVoice.engine === "hojo" ? 1 : speed} disabled={selectedVoice.engine === "hojo"} onChange={(event) => setSpeed(Number(event.target.value))} />
+        <input id="speed" type="range" min="0.7" max="1.3" step="0.05" value={usingHojo ? 1 : speed} disabled={usingHojo} onChange={(event) => setSpeed(Number(event.target.value))} />
       </div>
 
       <div className="slider-field">
@@ -2529,6 +2536,9 @@ export function MyVoicesPanel({
   const [clonePhase, setClonePhase] = useState("");
   const [testBlob, setTestBlob] = useState(null);
   const [embedding, setEmbedding] = useState(null);
+  const [cloneMode, setCloneMode] = useState(HOJO_NATIVE_CLONE_ENGINE);
+  const [referenceText, setReferenceText] = useState("");
+  const [referenceCodes, setReferenceCodes] = useState(null);
   const latestRecordingIdRef = useRef(recordedVoices[0]?.id || "");
   const testUrl = useMemo(() => testBlob ? URL.createObjectURL(testBlob) : "", [testBlob]);
   const referenceUrl = useMemo(() => draft?.blob ? URL.createObjectURL(draft.blob) : "", [draft]);
@@ -2537,7 +2547,10 @@ export function MyVoicesPanel({
   useEffect(() => () => { if (referenceUrl) URL.revokeObjectURL(referenceUrl); }, [referenceUrl]);
 
   const chooseReference = (blob, name, sourceKind) => {
-    setDraft({ blob, name, sourceKind }); setAuthorized(false); setTestBlob(null); setEmbedding(null); setCloneState("idle");
+    setDraft({ blob, name, sourceKind }); setAuthorized(false); setTestBlob(null); setEmbedding(null); setReferenceCodes(null); setCloneState("idle");
+  };
+  const selectCloneMode = (mode) => {
+    setCloneMode(mode); setTestBlob(null); setEmbedding(null); setReferenceCodes(null); setCloneState("idle"); setClonePhase(""); setCloneProgress(0);
   };
   useEffect(() => {
     const latest = recordedVoices[0];
@@ -2547,8 +2560,29 @@ export function MyVoicesPanel({
   }, [recordedVoices]);
   const runCloneTest = async () => {
     if (!draft?.blob || !authorized || cloneState === "running") return;
+    if (cloneMode === HOJO_NATIVE_CLONE_ENGINE && !referenceText.trim()) {
+      setCloneState("error"); setClonePhase(t("cloneReferenceTextRequired", "请填写参考音频中实际说出的原文")); return;
+    }
     setCloneState("running"); setCloneProgress(3); setClonePhase(t("cloneChecking", "检查参考声音"));
     try {
+      if (cloneMode === HOJO_NATIVE_CLONE_ENGINE) {
+        const nextCodes = await encodeHojoReference(draft.blob, (event) => {
+          setCloneProgress(Math.min(58, Math.max(3, Math.round((event.progress || 0) * 0.58))));
+          setClonePhase(event.phase || t("cloneEncoding", "提取 Hojo 原生音色"));
+        });
+        const { blob } = await synthesizeBaseVoice({
+          voice: { ...selectedVoice, engine: "hojo" },
+          text: getVoiceCloneTestSentence(selectedVoice),
+          nativeReference: { text: referenceText.trim(), codes: nextCodes },
+          speed: 1,
+          notify,
+          t,
+          onStatus: (statusKey) => setClonePhase(t(statusKey)),
+          onProgress: (progress) => setCloneProgress(58 + Math.round(Math.min(100, progress) * 0.42)),
+        });
+        setReferenceCodes(nextCodes); setEmbedding(null); setTestBlob(blob); setCloneProgress(100); setCloneState("ready");
+        return;
+      }
       const nextEmbedding = await extractVoiceEmbedding(draft.blob, (event) => {
         setCloneProgress(Math.min(48, Math.round((event.progress || 0) * 0.55))); setClonePhase(event.phase || t("cloneEncoding", "提取音色"));
       });
@@ -2560,19 +2594,15 @@ export function MyVoicesPanel({
       const converted = await convertVoiceBlob(baseBlob, nextEmbedding, {
         onProgress: (event) => { setCloneProgress(66 + Math.round((event.progress || 0) * 0.34)); setClonePhase(event.phase || t("cloneConverting", "生成克隆试听")); },
       });
-      setEmbedding(nextEmbedding); setTestBlob(converted); setCloneProgress(100); setCloneState("ready");
+      setEmbedding(nextEmbedding); setReferenceCodes(null); setTestBlob(converted); setCloneProgress(100); setCloneState("ready");
     } catch (error) {
       console.error(error); setCloneState("error"); setClonePhase(error instanceof Error ? error.message : t("cloneFailed", "克隆试听失败"));
     }
   };
   const saveClone = async () => {
-    if (!draft || !embedding || !testBlob || cloneState !== "ready") return;
-    const now = new Date().toISOString();
-    const profile = { id: crypto.randomUUID(), name: draft.name.replace(/\.[^.]+$/, "") || t("myCloneVoice", "我的克隆声音"),
-      sourceKind: draft.sourceKind, referenceBlob: draft.blob, testBlob, embedding: Float32Array.from(embedding),
-      embeddingVersion: OPENVOICE_EMBEDDING_VERSION,
-      favorite: false, authorized: true, createdAt: now, updatedAt: now };
-    await addVoiceProfile(profile); setSelectedVoiceProfileId(profile.id); setDraft(null); setTestBlob(null); setEmbedding(null); setAuthorized(false); setCloneState("idle");
+    if (!draft || !testBlob || cloneState !== "ready") return;
+    const profile = createVoiceCloneProfile({ draft, testBlob, mode: cloneMode, embedding, referenceText, referenceCodes });
+    await addVoiceProfile(profile); setSelectedVoiceProfileId(profile.id); setDraft(null); setTestBlob(null); setEmbedding(null); setReferenceCodes(null); setReferenceText(""); setAuthorized(false); setCloneState("idle");
     notify(t("cloneSaved", "克隆声音已保存到“克隆声音”"));
   };
 
@@ -2606,13 +2636,34 @@ export function MyVoicesPanel({
       {draft ? (
         <section className="clone-enrollment-card">
           <header><div><strong>{t("cloneTestTitle", "克隆试听")}</strong><span>{draft.name}</span></div><button type="button" onClick={() => setDraft(null)}><X size={15} /></button></header>
+          <div className="clone-mode-switch" role="group" aria-label={t("cloneMethod", "克隆方式")}>
+            <button className={cloneMode === HOJO_NATIVE_CLONE_ENGINE ? "is-selected" : ""} type="button" onClick={() => selectCloneMode(HOJO_NATIVE_CLONE_ENGINE)}>
+              <strong>{t("cloneHojoNative", "Hojo 原生克隆")}</strong><span>{t("cloneHojoNativeHint", "直接按参考音色生成，中文效果优先")}</span>
+            </button>
+            <button className={cloneMode === "openvoice" ? "is-selected" : ""} type="button" onClick={() => selectCloneMode("openvoice")}>
+              <strong>OpenVoice</strong><span>{t("cloneOpenVoiceHint", "兼容更多基础语言，作为回退方案")}</span>
+            </button>
+          </div>
+          {cloneMode === HOJO_NATIVE_CLONE_ENGINE ? (
+            <label className="clone-reference-text">
+              <span>{t("cloneReferenceText", "参考音频对应原文")}</span>
+              <textarea
+                value={referenceText}
+                rows={3}
+                maxLength={500}
+                placeholder={t("cloneReferenceTextPlaceholder", "逐字填写音频中实际说出的内容；内容越准确，音色克隆越稳定")}
+                onChange={(event) => { setReferenceText(event.target.value); setTestBlob(null); setReferenceCodes(null); setCloneState("idle"); }}
+              />
+              <small>{t("cloneReferenceTextHint", "只用于帮助模型对齐参考声音，不会作为最终配音文案。")}</small>
+            </label>
+          ) : null}
           <div className="clone-test-language"><span>{t("cloneTestLanguage", "测试语言")}</span><strong>{selectedVoice.language}</strong><em>{getVoiceCloneTestSentence(selectedVoice)}</em></div>
           <audio controls preload="metadata" src={referenceUrl} />
           <label className="clone-consent"><input type="checkbox" checked={authorized} onChange={(event) => setAuthorized(event.target.checked)} /><span>{t("cloneConsent", "我确认已获得该声音的授权，并仅用于合法、非误导用途。")}</span></label>
           {cloneState === "running" ? <div className="voice-generation-loading clone-generation-loading" role="status" aria-live="polite"><i className="voice-generation-spinner" aria-hidden="true" /><div><strong>{clonePhase}</strong><span>{t("cloneLocalHint", "声音只在当前浏览器中处理")}</span></div><em>{cloneProgress}%</em><div className="progress-track"><span style={{ width: `${cloneProgress}%` }} /></div></div> : null}
           {cloneState === "error" ? <div className="clone-inline-error">{clonePhase}</div> : null}
           {testUrl ? <div className="clone-ab-preview"><span>{t("cloneListenBeforeSave", "请先试听克隆结果，确认满意后再保存")}</span><audio controls preload="metadata" src={testUrl} /></div> : null}
-          <div className="clone-actions"><button type="button" disabled={!authorized || cloneState === "running"} onClick={runCloneTest}>{testBlob ? t("cloneRetest", "重新测试") : t("cloneTest", "测试克隆")}</button><button type="button" className="is-primary" disabled={!testBlob || cloneState !== "ready"} onClick={saveClone}>{t("saveToMyVoices", "保存到我的声音")}</button></div>
+          <div className="clone-actions"><button type="button" disabled={!authorized || cloneState === "running" || (cloneMode === HOJO_NATIVE_CLONE_ENGINE && !referenceText.trim())} onClick={runCloneTest}>{testBlob ? t("cloneRetest", "重新测试") : t("cloneTest", "测试克隆")}</button><button type="button" className="is-primary" disabled={!testBlob || cloneState !== "ready"} onClick={saveClone}>{t("saveToMyVoices", "保存到我的声音")}</button></div>
         </section>
       ) : null}
 
@@ -2645,7 +2696,7 @@ export function MyVoicesPanel({
       {voiceProfiles.length ? voiceProfiles.map((profile) => (
           <div className={`history-item clone-profile-item ${selectedVoiceProfileId === profile.id ? "is-selected" : ""}`} key={profile.id}>
             <div className="clone-profile-copy">
-              <strong>{profile.name}</strong><span>{profile.sourceKind === "recording" ? t("recordVoice", "录制声音") : t("uploadVoice", "上传声音")}</span>
+              <strong>{profile.name}</strong><span>{profile.cloneEngine === HOJO_NATIVE_CLONE_ENGINE ? t("cloneHojoNative", "Hojo 原生克隆") : "OpenVoice"} · {profile.sourceKind === "recording" ? t("recordVoice", "录制声音") : t("uploadVoice", "上传声音")}</span>
             </div>
             <div className="clone-profile-actions">
               <button type="button" onClick={() => { setSelectedVoiceProfileId(profile.id); notify(t("cloneSelected", "已选择克隆音色")); }}>{t("use")}</button>
