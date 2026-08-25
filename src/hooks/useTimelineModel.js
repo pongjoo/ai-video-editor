@@ -34,8 +34,8 @@ export function useTimelineModel(d) {
     return Number.isFinite(duration) && duration > 0 ? duration : 0;
   };
   const selectedVoice = useMemo(
-    () => VOICES.find((voice) => voice.id === d.selectedVoiceId) ?? VOICES[0],
-    [d.selectedVoiceId],
+    () => (d.voices || VOICES).find((voice) => voice.id === d.selectedVoiceId) ?? VOICES[0],
+    [d.selectedVoiceId, d.voices],
   );
   const selectedAudioSegment =
     d.audioSegments.find((segment) => segment.id === d.selectedAudioSegmentId) ??

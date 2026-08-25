@@ -257,6 +257,8 @@ export function App() {
     toggleVoiceProfileFavorite, voiceProfiles,
   } = useVoiceProfiles({ favoriteVoiceIds, setFavoriteVoiceIds, notify, t });
   const selectedVoiceProfile = voiceProfiles.find((profile) => profile.id === selectedVoiceProfileId) ?? null;
+  const { builtInAssets, filteredVoices, voices, libraryType, libraryQuery, setLibraryQuery,
+    selectLibraryType, libraryStatus, libraryError, libraryProvider, assetDownloadStates, prefetchLibraryAsset } = useEditorCatalog(voiceFilter);
   const handleCancelExport = () => {
     const controller = exportAbortControllerRef.current;
     if (!controller || controller.signal.aborted) return;
@@ -314,7 +316,7 @@ export function App() {
     sourceAudioTimelineEnd,
     sourceAudioStart, sourceAudioUrl, stickerSegments, timelineDurationRef, timelineHorizon,
     timelineZoom,
-    trackVisibility, visionRecords, visualSegments, visualType, visualOverlaySegments,
+    trackVisibility, visionRecords, visualSegments, visualType, visualOverlaySegments, voices,
   });
   const previousTimelineContentDurationRef = useRef(estimatedDuration);
   useEffect(() => {
@@ -537,8 +539,6 @@ export function App() {
     previewVisualSegment, previewSmartFrameOverride: smartFrame.previewOverride,
   });
 
-  const { builtInAssets, filteredVoices, libraryType, libraryQuery, setLibraryQuery,
-    selectLibraryType, libraryStatus, libraryError, libraryProvider, assetDownloadStates, prefetchLibraryAsset } = useEditorCatalog(voiceFilter);
   const handleGeneratedVector = (asset) => {
     setUserAssets((current) => [asset, ...current]);
     setSelectedLibraryAssetId(asset.id);

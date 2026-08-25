@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { VOICES } from "../config/editor.js";
 import { getRemoteAssetBlob } from "../lib/remoteAssetCache.js";
+import { fetchJijiangIndexVoices } from "../lib/jijiangIndexTts.js";
 import { VECTOR_ASSETS } from "../lib/vectorAssets.js";
 
 const DEFAULT_QUERY = { image: "nature", video: "nature", audio: "ambient", vector: "" };
@@ -116,9 +117,24 @@ export function useEditorCatalog(voiceFilter) {
   const [libraryStatus, setLibraryStatus] = useState("loading");
   const [libraryError, setLibraryError] = useState("");
   const [assetDownloadStates, setAssetDownloadStates] = useState({});
+  const [indexVoices, setIndexVoices] = useState([]);
   const pexelsKey = String(import.meta.env.VITE_PEXELS_API_KEY || "").trim();
 
-  const filteredVoices = useMemo(() => VOICES.filter((voice) => voiceFilter === "all" || voice.language === voiceFilter), [voiceFilter]);
+  const voices = useMemo(() => [...indexVoices, ...VOICES], [indexVoices]);
+  const filteredVoices = useMemo(
+    () => voices.filter((voice) => voiceFilter === "all" || voice.language === voiceFilter),
+    [voiceFilter, voices],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchJijiangIndexVoices().then((items) => {
+      if (!controller.signal.aborted) setIndexVoices(items);
+    }).catch(() => {
+      if (!controller.signal.aborted) setIndexVoices([]);
+    });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -166,5 +182,5 @@ export function useEditorCatalog(voiceFilter) {
       setAssetDownloadStates((states) => ({ ...states, [asset.id]: { status: "error", progress: 0 } }));
     }
   };
-  return { builtInAssets, filteredVoices, libraryType, libraryQuery, setLibraryQuery, selectLibraryType, libraryStatus, libraryError, assetDownloadStates, prefetchLibraryAsset, libraryProvider: libraryType === "vector" ? "Timeline Studio" : libraryType === "audio" ? "Openverse Music" : pexelsKey ? "Pexels" : "Wikimedia Commons" };
+  return { builtInAssets, filteredVoices, voices, libraryType, libraryQuery, setLibraryQuery, selectLibraryType, libraryStatus, libraryError, assetDownloadStates, prefetchLibraryAsset, libraryProvider: libraryType === "vector" ? "Timeline Studio" : libraryType === "audio" ? "Openverse Music" : pexelsKey ? "Pexels" : "Wikimedia Commons" };
 }

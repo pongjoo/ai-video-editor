@@ -2414,7 +2414,9 @@ export function VoiceSynthesisPanel({
             onClick={() => selectAndPlayVoiceSample(voice)}
           >
             <span className="avatar voice-avatar" aria-hidden="true">
-              <img src={voice.avatarUrl} alt="" loading="lazy" />
+              {voice.avatarUrl
+                ? <img src={voice.avatarUrl} alt="" loading="lazy" />
+                : <Waveform size={17} weight="bold" />}
             </span>
             <span>
               <strong>{voice.name}</strong>

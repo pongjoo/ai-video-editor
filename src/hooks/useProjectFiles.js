@@ -108,8 +108,9 @@ export function useProjectFiles(deps) {
         });
       deps.markTimelineViewRestored?.(Boolean(captions.length || data.visualSegments?.length || audio || sourceAudio || music));
       deps.setCaptionSegments(captions); deps.setSelectedSegmentId(captions[0]?.id ?? "");
-      const importedVoice = VOICES.find((voice) => voice.id === normalizeVoiceId(data.selectedVoiceId)) ?? VOICES[0];
-      deps.setSelectedVoiceId(importedVoice.id);
+      const importedVoiceId = normalizeVoiceId(data.selectedVoiceId) || VOICES[0].id;
+      const importedVoice = VOICES.find((voice) => voice.id === importedVoiceId) ?? VOICES[0];
+      deps.setSelectedVoiceId(importedVoiceId);
       deps.setSpeed(Number.isFinite(Number(data.speed)) && Number(data.speed) > 0
         ? Number(data.speed)
         : importedVoice.defaultSpeed ?? 1);

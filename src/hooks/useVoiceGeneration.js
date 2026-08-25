@@ -8,6 +8,7 @@ import {
 } from "../lib/openVoiceRuntime.js";
 import { synthesizeBaseVoice } from "../lib/baseVoiceSynthesis.js";
 import { resolveVoiceGenerationPlan } from "../lib/voiceGenerationPlan.js";
+import { synthesizeJijiangIndexVoice } from "../lib/jijiangIndexTts.js";
 
 export function useVoiceGeneration(d) {
   return useCallback(async (captionSegment = null) => {
@@ -49,16 +50,28 @@ export function useVoiceGeneration(d) {
             .replace("{current}", index + 1)
             .replace("{total}", sentenceSegments.length));
         }
-        let { blob } = await synthesizeBaseVoice({
-          voice: generationPlan.voice, text: sentence, speed: d.speed,
-          nativeReference: generationPlan.nativeReference,
-          notify: d.notify, t: d.t,
-          onStatus: sentenceSegments.length > 1 ? undefined : d.setStatusText,
-          onProgress: (value) => {
-            const overall = 8 + ((index + Math.max(0, Math.min(100, value)) / 100) / sentenceSegments.length) * 82;
-            d.setProgress(Math.min(90, Math.round(overall)));
-          },
-        });
+        let blob;
+        if (generationPlan.voice.engine === "jijiang-indextts") {
+          d.setStatusText(d.t("indexTtsGenerating", "正在调用主项目 IndexTTS2"));
+          const generated = await synthesizeJijiangIndexVoice({
+            text: sentence,
+            voiceId: generationPlan.voice.id,
+            speed: d.speed,
+          });
+          blob = generated.blob;
+          d.setProgress(90);
+        } else {
+          ({ blob } = await synthesizeBaseVoice({
+            voice: generationPlan.voice, text: sentence, speed: d.speed,
+            nativeReference: generationPlan.nativeReference,
+            notify: d.notify, t: d.t,
+            onStatus: sentenceSegments.length > 1 ? undefined : d.setStatusText,
+            onProgress: (value) => {
+              const overall = 8 + ((index + Math.max(0, Math.min(100, value)) / 100) / sentenceSegments.length) * 82;
+              d.setProgress(Math.min(90, Math.round(overall)));
+            },
+          }));
+        }
         if (targetEmbedding) {
           d.setStatusText(sentenceSegments.length > 1
             ? d.t("ttsStatusConvertingSegment").replace("{current}", index + 1).replace("{total}", sentenceSegments.length)
@@ -81,7 +94,9 @@ export function useVoiceGeneration(d) {
       d.setProgress((current) => Math.max(current, 96));
       const commitOptions = {
         captionSegment, script: rawText,
-        sourceKind: d.selectedVoiceProfile ? "cloned-voiceover" : "ai-voiceover",
+        sourceKind: generationPlan.voice.engine === "jijiang-indextts"
+          ? "indextts-voiceover"
+          : d.selectedVoiceProfile ? "cloned-voiceover" : "ai-voiceover",
         cloneVoiceProfileId: d.selectedVoiceProfile?.id || "",
         cloneVoiceProfileName: d.selectedVoiceProfile?.name || "",
       };
