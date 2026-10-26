@@ -4,7 +4,6 @@ import {
   resolveCaptionFontWeight,
 } from "./captionFonts.js";
 
-const CAPTION_FONT_WEIGHT = 700;
 const CAPTION_LINE_HEIGHT = 1.35;
 const CAPTION_PADDING_X = 22;
 const CAPTION_PADDING_Y = 12;
@@ -295,13 +294,21 @@ export function drawCaptionLayout(context, layout, position = { x: 0, y: 0 }) {
   context.textAlign = "center";
   context.textBaseline = "middle";
   context.fillStyle = style.textColor || "#f5fbff";
-  context.shadowColor = style.effect === "neon" ? (style.borderColor || "#35f0dd") : `rgba(0, 0, 0, ${Math.max(0, Math.min(1, Number(style.shadowOpacity ?? 0.45)))})`;
-  context.shadowBlur = style.effect === "neon" ? metrics.shadowBlur * 2.6 : metrics.shadowBlur;
-  context.shadowOffsetX = 0;
-  context.shadowOffsetY = metrics.shadowOffsetY;
+  const shadowAlpha = Math.round(Math.max(0, Math.min(1, Number(style.shadowOpacity ?? 0.45))) * 255).toString(16).padStart(2, '0');
+  const shadowColor = /^#[0-9a-f]{6}$/i.test(style.shadowColor || '') ? style.shadowColor : '#000000';
+  context.shadowColor = style.effect === "neon" ? (style.borderColor || "#35f0dd") : `${shadowColor}${shadowAlpha}`;
+  context.shadowBlur = style.effect === "neon" ? metrics.shadowBlur * 2.6 : Number(style.shadowBlur ?? 6) * metrics.scale;
+  context.shadowOffsetX = Number(style.shadowOffsetX ?? 0) * metrics.scale;
+  context.shadowOffsetY = Number(style.shadowOffsetY ?? 1) * metrics.scale;
   const blockHeight = layout.lines.length * metrics.lineHeight;
   const firstLineY = position.y + (layout.height - blockHeight) / 2 + metrics.lineHeight / 2;
   layout.lines.forEach((line, index) => {
+    if (Number(style.textStrokeWidth) > 0) {
+      context.lineWidth = Number(style.textStrokeWidth) * metrics.scale;
+      context.strokeStyle = style.textStrokeColor || '#000000';
+      context.lineJoin = 'round';
+      context.strokeText(line, position.x + layout.width / 2, firstLineY + index * metrics.lineHeight, layout.contentWidth);
+    }
     context.fillText(
       line,
       position.x + layout.width / 2,

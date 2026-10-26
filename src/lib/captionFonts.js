@@ -151,7 +151,23 @@ export function getCaptionFont(fontId = DEFAULT_CAPTION_FONT_ID) {
 
 export function getCaptionFontsForLanguage(language = "en") {
   const ids = FONT_IDS_BY_LANGUAGE[language] || LATIN_FONT_IDS;
-  return [getCaptionFont(DEFAULT_CAPTION_FONT_ID), ...ids.map(getCaptionFont).filter(Boolean)];
+  return [getCaptionFont(DEFAULT_CAPTION_FONT_ID), ...ids.map(getCaptionFont).filter(Boolean), ...CAPTION_FONT_CATALOG.filter(item => item.hostUrl)];
+}
+
+export function registerHostCaptionFonts(items) {
+  for (const item of items || []) {
+    if (!/^[a-f0-9]{64}$/.test(item.id) || item.file_url !== `/api/fonts/${item.id}/file`) continue;
+    const id = `host-${item.id}`;
+    if (BY_ID.has(id)) continue;
+    const entry = {...font(id, `JijiangFont_${item.id}`, item.display_name || item.family, {weight: 700, googleFamily: false}), hostUrl: item.file_url};
+    CAPTION_FONT_CATALOG.push(entry); BY_ID.set(id, entry);
+  }
+}
+
+export async function loadHostCaptionFonts() {
+  const response = await fetch('/api/fonts', {credentials: 'same-origin', cache: 'no-store'});
+  if (!response.ok) throw new Error('无法载入主系统字体库，请检查后台连接后重试');
+  registerHostCaptionFonts((await response.json()).items);
 }
 
 export function resolveCaptionFontFamily(fontId) {
@@ -236,6 +252,7 @@ function loadGoogleFontStylesheet(selected) {
 }
 
 export async function ensureCaptionFontLoaded(fontId, text = "") {
+  if (fontId && !BY_ID.has(fontId)) throw new Error(`所选字体不可用：${fontId}，请重新选择字体`);
   const selected = getCaptionFont(fontId);
   if (selected.id === DEFAULT_CAPTION_FONT_ID || typeof document === "undefined") return selected;
   const mirroredFace = loadedFontFaces.get(selected.id)?.face;
@@ -249,6 +266,14 @@ export async function ensureCaptionFontLoaded(fontId, text = "") {
 
   if (!loadPromises.has(selected.id)) {
     loadPromises.set(selected.id, (async () => {
+      if (selected.hostUrl) {
+        const response = await fetch(selected.hostUrl, {credentials: 'same-origin'});
+        if (!response.ok) throw new Error(`字体文件不可用：${selected.label}`);
+        const face = new FontFace(selected.family, await response.arrayBuffer(), {weight: String(selected.weight)});
+        await face.load(); document.fonts.add(face);
+        loadedFontFaces.set(selected.id, {face});
+        return selected;
+      }
       let mirrored = false;
       try {
         mirrored = await loadMirroredFont(selected);

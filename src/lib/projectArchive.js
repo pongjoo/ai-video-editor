@@ -50,9 +50,19 @@ async function blobForSource(source, blob) {
 }
 
 /** Create a portable .timeline archive with media binaries and project metadata. */
-export async function createProjectArchive({ project, visualSegments = [], audioSegments = [], audio, sourceAudio, music }) {
+export async function createProjectArchive({ project, visualSegments = [], audioSegments = [], audio, sourceAudio, music, captionRender }) {
   const files = {};
   const media = { visuals: [], audioSegments: [], audio: null, sourceAudio: null, music: null };
+  if (captionRender) {
+    const { layers, ...description } = captionRender;
+    media.captionRender = { ...description, layers: [] };
+    for (const [index, layer] of layers.entries()) {
+      const {blob, ...metadata} = layer;
+      const path = `media/captions/${index}.png`;
+      files[path] = new Uint8Array(await blob.arrayBuffer());
+      media.captionRender.layers.push({...metadata, path});
+    }
+  }
 
   for (let index = 0; index < visualSegments.length; index += 1) {
     const segment = visualSegments[index];

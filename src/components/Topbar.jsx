@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import HostRenderPanel from './HostRenderPanel.jsx';
 import {
   ArrowClockwise,
   ArrowCounterClockwise,
   CaretDown,
   CircleNotch,
-  CloudArrowUp,
   Database,
   FileArrowDown,
   FileArrowUp,
@@ -201,24 +201,7 @@ export function Topbar({
       </div>
 
       <div className="topbar-actions">
-        {editorSessionBridge?.isActive ? (
-          <button
-            className="preview-button"
-            type="button"
-            disabled={editorSessionBridge.state === "loading" || editorSessionBridge.state === "saving" || editorSessionBridge.revision < 1}
-            title={editorSessionBridge.error || "把当前可编辑工程保存回巨匠视频混剪"}
-            onClick={editorSessionBridge.handleSaveToHost}
-          >
-            {editorSessionBridge.state === "loading" || editorSessionBridge.state === "saving"
-              ? <CircleNotch className="is-spinning" size={16} />
-              : <CloudArrowUp size={16} weight="bold" />}
-            {editorSessionBridge.state === "loading"
-              ? "正在载入精编工程"
-              : editorSessionBridge.state === "saving"
-                ? "正在保存"
-                : `保存到巨匠 · R${editorSessionBridge.revision}`}
-          </button>
-        ) : null}
+        {editorSessionBridge?.isActive ? <HostRenderPanel bridge={editorSessionBridge} /> : null}
         <button className="preview-button" type="button" title={`${t("shortcutPlayPause")} · Space`} onClick={(event) => { handlePlayToggle(); releasePointerActivatedFocus(event); }}>
           {isPlaying ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}
           {t("preview")}

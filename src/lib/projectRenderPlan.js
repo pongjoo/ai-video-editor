@@ -1,9 +1,4 @@
-const RATIO_SIZES = Object.freeze({
-  "16:9": { width: 1280, height: 720 },
-  "9:16": { width: 720, height: 1280 },
-  "1:1": { width: 1080, height: 1080 },
-  "4:5": { width: 864, height: 1080 },
-});
+import { RENDER_RATIO_SIZES as RATIO_SIZES, validatedCaptionLayers } from './captionRenderContract.js';
 
 function renderError(code, message) {
   return Object.assign(new Error(message), { code });
@@ -53,7 +48,6 @@ function atempoChain(rate) {
 
 function assertSupportedProject(project) {
   const unsupported = [];
-  if (project.captionsEnabled !== false && project.trackVisibility?.caption !== false && (project.captionSegments || []).some((item) => !item.hidden)) unsupported.push("captions");
   if (project.trackVisibility?.sticker !== false && (project.stickerSegments || []).length) unsupported.push("stickers");
   if (project.trackVisibility?.overlay !== false && (project.visualOverlaySegments || []).length) unsupported.push("overlays");
   if (project.trackVisibility?.image === false) unsupported.push("hidden visual track");
@@ -161,7 +155,17 @@ export function buildFfmpegRenderPlan({ project, media = {}, extractedFiles, set
     filters.push(`${label}[head${index + 1}]xfade=transition=fade:duration=${transitions[index]}:offset=${offset},trim=duration=${clipDuration},setpts=PTS-STARTPTS[transition${index}]`);
     return `[transition${index}]`;
   });
-  filters.push(`${outputLabels.join("")}concat=n=${outputLabels.length}:v=1:a=0[vout]`);
+  filters.push(`${outputLabels.join("")}concat=n=${outputLabels.length}:v=1:a=0[basevideo]`);
+  const captionLayers = validatedCaptionLayers(project, media, { width, height }, extractedFiles);
+  let videoLabel = 'basevideo';
+  captionLayers.forEach((layer, index) => {
+    const inputIndex = inputs.count++;
+    args.push('-i', layer.file);
+    filters.push(`[${inputIndex}:v]format=rgba[caption${index}]`);
+    filters.push(`[${videoLabel}][caption${index}]overlay=0:0:enable='gte(t,${layer.start})*lt(t,${layer.end})':eof_action=repeat[captioned${index}]`);
+    videoLabel = `captioned${index}`;
+  });
+  filters.push(`[${videoLabel}]null[vout]`);
 
   const visible = project.trackVisibility || {};
   const audioLabels = [];

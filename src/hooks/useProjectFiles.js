@@ -5,6 +5,9 @@ import { createProjectArchive, readProjectArchive, readProjectFileAsText, resolv
 import { createCaptionSegments, getImageThumbnailCount, getVisualSegmentsTotal } from "../lib/timeline.js";
 import { normalizeSmartFrame } from "../lib/smartFrame.js";
 import { normalizeTrackLocks, normalizeTrackVisibility } from "../lib/projectTrackState.js";
+import { createCaptionRenderAssets } from '../lib/captionRenderAssets.js';
+import { loadHostCaptionFonts, ensureCaptionFontLoaded } from '../lib/captionFonts.js';
+import { DEFAULT_CAPTION_STYLE } from './useCaptionState.js';
 import {
   getEditorSessionId,
   loadEditorSessionArchive,
@@ -13,6 +16,8 @@ import {
 
 export function useProjectFiles(deps) {
   const commandStateRef = useRef({ schemaVersion: 1, revision: 0, appliedOperationIds: [] });
+  const renderSettingsRef = useRef({});
+  const importedRatioRef = useRef('');
   const editorSessionId = useRef(getEditorSessionId()).current;
   const initialBridgeState = useRef({
     isActive: Boolean(editorSessionId),
@@ -33,12 +38,13 @@ export function useProjectFiles(deps) {
     setEditorSessionBridgeState(next);
   }, []);
   const getProjectSnapshot = useCallback(() => {
-    const visualSegments = deps.visualSegments.map(({ blob, trackFrames, src, cutoutVisual, enhancement: _enhancement, ...segment }) => segment);
-    const visualOverlaySegments = deps.visualOverlaySegments.map(({ blob, src, ...segment }) => segment);
-    const audioSegments = deps.audioSegments.map(({ blob, url, peaks, ...segment }) => segment);
+    const visualSegments = deps.visualSegments.map(({ blob: _blob, trackFrames: _trackFrames, src: _src, cutoutVisual: _cutout, enhancement: _enhancement, ...segment }) => segment);
+    const visualOverlaySegments = deps.visualOverlaySegments.map(({ blob: _blob, src: _src, ...segment }) => segment);
+    const audioSegments = deps.audioSegments.map(({ blob: _blob, url: _url, peaks: _peaks, ...segment }) => segment);
     return {
       script: deps.script, commandState: commandStateRef.current, selectedVoiceId: deps.selectedVoiceId, speed: deps.speed, volume: deps.volume,
       ratioId: deps.ratioId, fitMode: deps.fitMode, captionPosition: deps.captionPosition,
+      renderSettings: importedRatioRef.current === deps.ratioId ? renderSettingsRef.current : {},
       captionPlacement: deps.captionPlacement, captionSize: deps.captionSize, captionStyle: deps.captionStyle,
       captionsEnabled: deps.captionsEnabled, captionSegments: deps.captionSegments, audioSegments, musicSegments: deps.musicSegments, visualSegments, visualOverlaySegments,
       stickerSegments: deps.stickerSegments, selectedFilterId: deps.selectedFilterId,
@@ -53,13 +59,16 @@ export function useProjectFiles(deps) {
     };
   }, [deps]);
 
-  const createPortableArchive = useCallback(() => createProjectArchive({
-    project: getProjectSnapshot(), visualSegments: [...deps.visualSegments, ...deps.visualOverlaySegments],
+  const createPortableArchive = useCallback(async () => {
+    const project = getProjectSnapshot();
+    const captionRender = await createCaptionRenderAssets(project);
+    return createProjectArchive({
+    project, captionRender, visualSegments: [...deps.visualSegments, ...deps.visualOverlaySegments],
     audioSegments: deps.audioSegments,
     audio: deps.audioBlob ? { blob: deps.audioBlob, name: "ai-voiceover" } : null,
     sourceAudio: deps.sourceAudioBlob ? { blob: deps.sourceAudioBlob, name: deps.sourceAudioName || "source-audio" } : null,
     music: deps.musicBlob ? { blob: deps.musicBlob, name: deps.musicName || "background-music" } : null,
-  }), [deps, getProjectSnapshot]);
+  }); }, [deps, getProjectSnapshot]);
 
   const handleExportProject = useCallback(async () => {
     deps.setShowFileMenu(false);
@@ -96,6 +105,10 @@ export function useProjectFiles(deps) {
       }
       const { payload, visualMedia, audioSegmentMedia, audio, sourceAudio, music } = archive;
       const data = payload.project;
+      renderSettingsRef.current = data.renderSettings || {};
+      importedRatioRef.current = data.ratioId || '16:9';
+      if (editorSessionId || String(data.captionStyle?.fontId || '').startsWith('host-')) await loadHostCaptionFonts();
+      await Promise.all([...new Set([data.captionStyle?.fontId, ...(data.captionSegments || []).map(item => item.fontId)].filter(Boolean))].map(id => ensureCaptionFontLoaded(id, data.script || '字幕')));
       commandStateRef.current = data.commandState || { schemaVersion: 1, revision: 0, appliedOperationIds: [] };
       deps.setTimelineHorizon(DEFAULT_TIMELINE_DURATION_SECONDS);
       deps.setScript(typeof data.script === "string" ? data.script : DEFAULT_SCRIPT);
@@ -114,10 +127,10 @@ export function useProjectFiles(deps) {
       deps.setSpeed(Number.isFinite(Number(data.speed)) && Number(data.speed) > 0
         ? Number(data.speed)
         : importedVoice.defaultSpeed ?? 1);
-      deps.setVolume(Number(data.volume) || 1); deps.setRatioId(RATIO_OPTIONS.some((option) => option.id === data.ratioId) ? data.ratioId : "16:9");
+      deps.setVolume(Number.isFinite(Number(data.volume)) ? Number(data.volume) : 1); deps.setRatioId(RATIO_OPTIONS.some((option) => option.id === data.ratioId) ? data.ratioId : "16:9");
       deps.setFitMode(data.fitMode || "contain"); deps.setCaptionPosition(data.captionPosition || "bottom");
       deps.setCaptionPlacement(data.captionPlacement || { x: 50, y: 78 }); deps.setCaptionSize(Number(data.captionSize) || 14);
-      deps.setCaptionStyle(data.captionStyle || deps.captionStyle); deps.setCaptionsEnabled(data.captionsEnabled !== false);
+      deps.setCaptionStyle({...DEFAULT_CAPTION_STYLE, ...data.captionStyle}); deps.setCaptionsEnabled(data.captionsEnabled !== false);
       deps.setTrackVisibility(normalizeTrackVisibility(data.trackVisibility)); deps.setTrackLocks(normalizeTrackLocks(data.trackLocks)); deps.setTimelineZoom(Number(data.timelineZoom) || 1);
       deps.setSelectedFilterId(data.selectedFilterId || "none"); deps.setSelectedTransitionId(data.selectedTransitionId || "none");
       deps.setSelectedStickerId(data.selectedStickerId || "none"); deps.setStickerSegments(Array.isArray(data.stickerSegments) ? data.stickerSegments : []);
@@ -167,7 +180,7 @@ export function useProjectFiles(deps) {
         deps.setMusicStart(Math.max(0, Number(data.musicStart) || 0));
         if (Array.isArray(data.musicSegments) && data.musicSegments.length) deps.setMusicSegments(data.musicSegments.map((segment) => ({ ...segment, peaks: decoded.peaks })));
       } else deps.clearMusicTrack("");
-      deps.setMusicVolume(Number(data.musicVolume) || 0.35); deps.setSourceAudioVolume(Number(data.sourceAudioVolume) || 1);
+      deps.setMusicVolume(Number.isFinite(Number(data.musicVolume)) ? Number(data.musicVolume) : 0.35); deps.setSourceAudioVolume(Number.isFinite(Number(data.sourceAudioVolume)) ? Number(data.sourceAudioVolume) : 1);
       deps.setSourceAudioSpatialEffect(data.sourceAudioSpatialEffect || "original"); deps.setSourceAudioSpatialAmount(Number.isFinite(Number(data.sourceAudioSpatialAmount)) ? Number(data.sourceAudioSpatialAmount) : 1);
       deps.setSourceAudioAssetId(data.sourceAudioAssetId || ""); deps.setSourceAudioLinked(data.sourceAudioLinked !== false);
       deps.setCurrentTime(0); deps.clearAllVisionState(); deps.setShowFileMenu(false);
@@ -178,7 +191,7 @@ export function useProjectFiles(deps) {
     }
     if (deps.projectFileInputRef.current) deps.projectFileInputRef.current.value = "";
     return imported;
-  }, [deps]);
+  }, [deps, editorSessionId]);
 
   importProjectRef.current = handleImportProject;
 
@@ -207,6 +220,8 @@ export function useProjectFiles(deps) {
           ...current,
           state: "ready",
           revision: loaded.session.revision,
+          latestRenderId: loaded.session.latest_render_id || '',
+          warnings: loaded.session.warnings || [],
           error: "",
         }));
         notifyRef.current(`已载入巨匠精编工程 R${loaded.session.revision}`);
@@ -235,6 +250,7 @@ export function useProjectFiles(deps) {
         error: "",
       }));
       deps.notify(`精编工程已保存为 R${saved.revision}`);
+      return saved;
     } catch (error) {
       const message = error instanceof Error ? error.message : "保存失败";
       setEditorSessionBridge((current) => ({ ...current, state: "error", error: message }));

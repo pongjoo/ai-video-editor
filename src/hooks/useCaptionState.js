@@ -3,7 +3,7 @@ import { useState } from "react";
 import { DEFAULT_SCRIPT } from "../config/editor.js";
 import { createCaptionSegments } from "../lib/timeline.js";
 
-const DEFAULT_CAPTION_STYLE = {
+export const DEFAULT_CAPTION_STYLE = {
   backgroundColor: "#05080d",
   backgroundOpacity: 0.62,
   textColor: "#f5fbff",
