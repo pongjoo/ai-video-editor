@@ -2,13 +2,14 @@
 
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { applyCommandPlan, inspectClip, inspectProject, inspectTrack, inspectTranscript } from "../src/lib/projectCommandEngine.js";
 import { buildFfmpegRenderPlan } from "../src/lib/projectRenderPlan.js";
+import { publishRenderOutput } from "./render-output.mjs";
 
 const PROJECT_FILE = "project.json";
 const executeFile = promisify(execFile);
@@ -110,27 +111,21 @@ async function renderProject(renderPath) {
     const renderPlan = buildFfmpegRenderPlan({ project: payload.project, media: payload.media, extractedFiles, settings: request.render });
     await mkdir(dirname(outputPath), { recursive: true });
     await executeFile("ffmpeg", [...renderPlan.args, temporaryOutput], { signal: abortController.signal, maxBuffer: 10 * 1024 * 1024 });
-    await rename(temporaryOutput, outputPath);
-    const { stdout } = await executeFile("ffprobe", ["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", outputPath]);
-    const verification = JSON.parse(stdout);
-    const video = verification.streams?.find((stream) => stream.codec_type === "video");
-    const audio = verification.streams?.find((stream) => stream.codec_type === "audio");
-    if (!video || video.width !== renderPlan.width || video.height !== renderPlan.height) {
-      throw Object.assign(new Error("Rendered video verification failed"), { code: "RENDER_VERIFICATION_FAILED" });
-    }
+    const { stdout } = await executeFile("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "format=duration:stream=codec_type,width,height,duration,nb_read_frames", "-of", "json", temporaryOutput], { signal: abortController.signal });
+    const verification = await publishRenderOutput({ temporary: temporaryOutput, output: outputPath, plan: renderPlan, probe: JSON.parse(stdout) });
     return {
       ok: true,
       revision: inspectProject(payload.project).revision,
       artifacts: { project: projectPath, video: outputPath },
       render: { ...renderPlan, args: undefined, codec: "h264", container: "mp4" },
-      verification: { duration: Number(verification.format?.duration) || 0, width: video.width, height: video.height, hasAudio: Boolean(audio) },
+      verification,
     };
   } catch (error) {
-    await rm(temporaryOutput, { force: true }).catch(() => {});
     if (error?.name === "AbortError") throw Object.assign(new Error("Render canceled"), { code: "RENDER_CANCELED" });
     throw error;
   } finally {
     process.removeListener("SIGINT", cancel); process.removeListener("SIGTERM", cancel);
+    await rm(temporaryOutput, { force: true });
     await rm(extractionRoot, { recursive: true, force: true });
   }
 }

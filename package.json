@@ -26,6 +26,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test:bridge": "node --test src/lib/editorSessionBridge.test.js",
+    "test:render": "node --test src/lib/projectRenderPlan.test.js scripts/render-output.test.mjs scripts/timeline-render.test.mjs",
     "check": "npm run lint && npm run typecheck && npm run build"
   },
   "dependencies": {

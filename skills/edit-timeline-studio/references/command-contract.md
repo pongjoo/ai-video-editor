@@ -60,6 +60,13 @@ Caption operations must preserve the speech-link invariant. `caption.add` and `c
 
 `project.render` is implemented as a separate versioned request rather than a write operation inside `project.run`. Its first deterministic local path renders the portable Visuals, Voiceover, and Music subset to H.264/AAC MP4 and rejects unsupported composition features. Until richer rendering and generation enter the shared services, use the browser workflow for captions, stickers, overlays, effects, ASR/TTS, and other AI generation.
 
+### Local render subset (2026-10-26)
+
+- Visuals: source trim, constant 0.25–4× speed, explicit `hold-last-frame`, `cover` / `contain` / `fill`, and `fade` transitions. Fade overlays the next clip's head on the previous tail without shortening the timeline; the next clip then plays in full.
+- Audio: source trim, constant speed, explicit source looping, start offset, volume (including zero), and fade in/out. Enabled speed curves, transforms/cropping, captions, richer transitions and effects remain unsupported and fail explicitly.
+- Publication: FFprobe decodes/counts frames and checks dimensions, duration and audio before publishing the temporary MP4. Existing destinations fail with `OUTPUT_EXISTS`; callers must use a new versioned filename. Publication uses a same-filesystem hard link; filesystems without hard-link support fail without replacing the existing destination.
+- Verification: `npm run test:render` requires local `ffmpeg` and `ffprobe`. It renders generated fixtures, checks pixels/audio and exercises CLI publication; it does not touch production media. This CLI is not yet integrated into the main application's asynchronous render/output-library flow.
+
 ## Result envelope
 
 ```json

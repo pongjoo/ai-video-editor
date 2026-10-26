@@ -58,6 +58,6 @@ Observed browser-path constraints:
 
 1. Add vision/ASR analysis-record inspection beyond serialized caption transcript data.
 2. Add persisted undo checkpoints around the existing command transaction.
-3. Expand `project.render` with captions, stickers, overlays, transitions, effects, source audio, progress events, and cancellation diagnostics.
+3. Expand `project.render` with captions, stickers, overlays, transitions beyond basic fade, effects, source audio, progress events, and cancellation diagnostics. Current local subset and publication rules are documented in `command-contract.md`.
 4. Add structured progress and cancellation to the MCP and CLI paths for long-running analysis and rendering.
 5. Prefer MCP, then the CLI, when an operation is supported, retaining browser control as the compatibility path.
