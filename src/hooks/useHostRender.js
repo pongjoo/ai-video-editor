@@ -1,10 +1,13 @@
 import {useEffect, useRef, useState} from 'react';
-import {cancelEditorRender, isEditorRenderActive, readEditorRender, requestEditorRender} from '../lib/editorRenderBridge.js';
+import {cancelEditorRender, isEditorRenderActive, readEditorRender, readEditorRenderEngines, requestEditorRender} from '../lib/editorRenderBridge.js';
 
 export function useHostRender(bridge) {
   const [job, setJob] = useState(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [engine, setEngine] = useState('legacy');
+  const [engines, setEngines] = useState(null);
+  const [engineError, setEngineError] = useState('');
   const busyRef = useRef(false);
   const mounted = useRef(true);
   const storageKey = `jijiang-render-intent:${bridge.sessionId}`;
@@ -12,6 +15,13 @@ export function useHostRender(bridge) {
     try { return JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch { return null; }
   });
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    readEditorRenderEngines(bridge.sessionId, {signal: controller.signal}).then(value => {
+      if (!controller.signal.aborted) { setEngines(value); setEngineError(''); }
+    }).catch(failure => { if (!controller.signal.aborted) setEngineError(failure.message); });
+    return () => controller.abort();
+  }, [bridge.sessionId]);
   const renderId = job?.id || bridge.latestRenderId;
   const terminal = Boolean(job && !isEditorRenderActive(job));
   useEffect(() => {
@@ -48,7 +58,7 @@ export function useHostRender(bridge) {
       if (!intent) {
         const saved = await bridge.handleSaveToHost();
         if (!saved) throw new Error('工程未保存成功，未提交渲染；请检查保存提示');
-        intent = {key: crypto.randomUUID(), revision: saved.revision, mode};
+        intent = {key: crypto.randomUUID(), revision: saved.revision, mode, engine};
         remember(intent);
       }
       const created = await requestEditorRender(bridge.sessionId, intent);
@@ -66,6 +76,6 @@ export function useHostRender(bridge) {
     try { setJob(await cancelEditorRender(bridge.sessionId, job.id)); setError(''); }
     catch (failure) { setError(`取消未确认：${failure.message}`); }
   };
-  return {job, error, pending, submitting, submit, cancel,
+  return {job, error, pending, submitting, submit, cancel, engine, setEngine, engines, engineError,
     active: isEditorRenderActive(job) || Boolean(bridge.latestRenderId && !job)};
 }

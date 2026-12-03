@@ -1,3 +1,5 @@
+import { isTimedSegmentLaneLocked } from "./timelineLaneState.js";
+
 const TRACK_COLLECTIONS = {
   image: "visualSegments",
   overlay: "visualOverlaySegments",
@@ -58,6 +60,10 @@ export function buildTimelineBatchDeletePlan({
 } = {}) {
   const plan = createDeletePlan();
   addSelectionKeys(plan, selectionKeys, lockedTracks);
+  const canDeleteAudio = (id) => !isTimedSegmentLaneLocked(audioSegments, id, lockedTracks);
+  for (const id of plan.audio) {
+    if (!canDeleteAudio(id)) plan.audio.delete(id);
+  }
 
   if (!plan.image.size) return plan;
 
@@ -82,11 +88,11 @@ export function buildTimelineBatchDeletePlan({
       && caption.audioSegmentId
       && !retainedCaptionAudioIds.has(caption.audioSegmentId)
     ) {
-      if (!lockedTracks.audio) plan.audio.add(caption.audioSegmentId);
+      if (canDeleteAudio(caption.audioSegmentId)) plan.audio.add(caption.audioSegmentId);
     }
   }
   for (const audio of audioSegments) {
-    if (!lockedTracks.audio && audio?.visualSegmentId && plan.image.has(audio.visualSegmentId)) {
+    if (canDeleteAudio(audio.id) && audio?.visualSegmentId && plan.image.has(audio.visualSegmentId)) {
       plan.audio.add(audio.id);
     }
   }

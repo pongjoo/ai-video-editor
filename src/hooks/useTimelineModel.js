@@ -27,6 +27,7 @@ import {
   getTimelineVisibleDuration,
 } from "../lib/timelineScale.js";
 import { getActiveVisualOverlays } from "../lib/visualOverlayTimeline.js";
+import {isVideoLayerVisible} from '../lib/visualComposition.js';
 
 export function useTimelineModel(d) {
   const finiteDuration = (value) => {
@@ -178,7 +179,7 @@ export function useTimelineModel(d) {
   const previewStickers = currentStickerSegments;
   const previewVisualOverlays = d.trackVisibility.overlay === false
     ? []
-    : getActiveVisualOverlays(d.visualOverlaySegments, d.currentTime).map((overlay) => {
+    : getActiveVisualOverlays(d.visualOverlaySegments, d.currentTime).filter(item=>isVideoLayerVisible(item,d.trackVisibility)).map((overlay) => {
         const record = d.visionRecords[getVisionKey(overlay)];
         const localTime = Math.max(0, d.currentTime - (overlay.start || 0));
         const sourceTime = overlay.type === "video"
@@ -208,7 +209,7 @@ export function useTimelineModel(d) {
   const previewVisualRange = previewVisualSegmentIndex >= 0
     ? visualTimeline[previewVisualSegmentIndex] ?? null
     : null;
-  const previewVisualSrc = previewVisualSegment?.src || d.imageSrc;
+  const previewVisualSrc = currentVisualSegmentIndex>=0 && d.currentTime<d.imageDuration && !previewVisualSegment?.hidden ? previewVisualSegment?.src || d.imageSrc : '';
   const previewVisualType = previewVisualSegment?.type || d.visualType;
   const activePreviewFilter = useMemo(
     () => VISUAL_STYLE_OPTIONS.find(
@@ -245,7 +246,7 @@ export function useTimelineModel(d) {
     d.visualSegments.findIndex((segment) => segment.id === d.selectedVisualSegmentId),
   );
   const hasPlayableVisualTimeline = Boolean(
-    previewVisualSrc && d.trackVisibility.image && d.imageDuration > 0,
+    d.visualSegments.length && d.trackVisibility.image && d.imageDuration > 0,
   );
   const hasPlayableAudioTimeline = Boolean(
     (filterTimedSegmentsByLaneVisibility(d.audioSegments, d.trackVisibility).length && audioBlob && audioUrl) ||
@@ -255,7 +256,7 @@ export function useTimelineModel(d) {
 
   return {
     activePreviewFilter, audioBlob, audioDuration, audioUrl, canPreview:
-      hasPlayableVisualTimeline || hasPlayableAudioTimeline,
+      hasPlayableVisualTimeline || hasPlayableAudioTimeline || d.visualOverlaySegments.some(item=>isVideoLayerVisible(item,d.trackVisibility)),
     captionDuration, captionTargetDuration, captionTimeline, currentCaption, currentCaptions,
     currentCaptionSegment, currentSegmentIndex, currentStickerSegment,
     currentStickerSegmentIndex, currentVisualRange, currentVisualSegment,

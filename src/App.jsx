@@ -91,7 +91,7 @@ import {
   loadExportSettings,
   saveExportSettings,
 } from "./lib/exportSettings.js";
-import { createVisualOverlaySegment, getVisualOverlayPreset, updateVisualOverlayTransform } from "./lib/visualOverlayTimeline.js";
+import { createVisualOverlaySegment, getVisualOverlayPreset, updateVisualOverlayTransform, normalizeVideoTrackCount, isVisualOverlayLocked, updateVisualOverlayTiming, getVisualOverlayMoveError, reorderVideoTrack, MAX_VIDEO_TRACKS } from "./lib/visualOverlayTimeline.js";
 import { getMobileClipPanelOrigin } from "./lib/mobileClipActions.js";
 import { getVisualPropertyTabIds } from "./lib/visualPropertyTabs.js";
 import { COMPACT_WORKSPACE_QUERY } from "./config/editor.js";
@@ -171,6 +171,7 @@ export function App() {
     setSelectedStickerSegmentId, setSelectedTransitionId, setSelectedVisualSegmentId,
     setStickerSegments, setVisualSegments, setVisualType, stickerSegments, visualSegments,
     visualType, visualOverlaySegments, selectedVisualOverlayId,
+    videoTrackCount, setVideoTrackCount,
     setVisualOverlaySegments, setSelectedVisualOverlayId,
   } = useVisualTrackState();
   const {
@@ -254,6 +255,7 @@ export function App() {
     sourceAudioStart, sourceAudioUrl, sourceAudioUrlRef, sourceAudioVolume, stickerSegments,
     timelineHorizon, trackLocks, trackVisibility, userAssets, visualSegments, visualType,
     visualOverlaySegments, selectedVisualOverlayId, setVisualOverlaySegments, setSelectedVisualOverlayId,
+    videoTrackCount, setVideoTrackCount,
   });
   const t = useMemo(() => createTranslator(activeLanguage), [activeLanguage]);
   const {
@@ -262,7 +264,7 @@ export function App() {
   } = useVoiceProfiles({ favoriteVoiceIds, setFavoriteVoiceIds, notify, t });
   const selectedVoiceProfile = voiceProfiles.find((profile) => profile.id === selectedVoiceProfileId) ?? null;
   const { builtInAssets, filteredVoices, voices, libraryType, libraryQuery, setLibraryQuery,
-    selectLibraryType, libraryStatus, libraryError, libraryProvider, assetDownloadStates, prefetchLibraryAsset } = useEditorCatalog(voiceFilter);
+    selectLibraryType, libraryStatus, libraryError, libraryProvider, assetDownloadStates, prefetchLibraryAsset, projectCatalog } = useEditorCatalog(voiceFilter, {mediaTab});
   const handleCancelExport = () => {
     const controller = exportAbortControllerRef.current;
     if (!controller || controller.signal.aborted) return;
@@ -497,7 +499,7 @@ export function App() {
     if (!selectedEffectSegment?.id) return void notify(t("effectSelectClip"));
     const effect = normalizeSubjectEffect(nextEffect);
     if (selectedTrack === "overlay" && selectedVisualOverlay) {
-      if (trackLocks.overlay) return void notify(t("effectClipLocked"));
+      if (isVisualOverlayLocked(selectedVisualOverlay,trackLocks)) return void notify(t("effectClipLocked"));
       setVisualOverlaySegments((items) => items.map((item) => item.id === selectedVisualOverlay.id
         ? { ...item, subjectEffect: effect }
         : item));
@@ -513,7 +515,7 @@ export function App() {
     if (!selectedEffectSegment?.id) return void notify(t("effectSelectClip"));
     const clickRipple = normalizeClickRippleEffect(nextEffect);
     if (selectedTrack === "overlay" && selectedVisualOverlay) {
-      if (trackLocks.overlay) return void notify(t("effectClipLocked"));
+      if (isVisualOverlayLocked(selectedVisualOverlay,trackLocks)) return void notify(t("effectClipLocked"));
       setVisualOverlaySegments((items) => items.map((item) => item.id === selectedVisualOverlay.id
         ? { ...item, clickRipple }
         : item));
@@ -1199,19 +1201,24 @@ export function App() {
         : currentTime;
     const targetLayer = Number.isFinite(Number(options.layer))
       ? Math.max(1, Number(options.layer))
-      : visualOverlaySegments.length + 1;
+      : normalizeVideoTrackCount(videoTrackCount, visualOverlaySegments);
+    if (targetLayer>=MAX_VIDEO_TRACKS) return void notify(`最多支持 ${MAX_VIDEO_TRACKS} 条视频轨道`);
+    if (trackLocks.overlay || trackLocks[`overlay-${targetLayer-1}`]) return void notify("该视频轨道已锁定");
     const overlay = createVisualOverlaySegment(asset, startTime, {
       layer: targetLayer,
-      ...(Number.isFinite(Number(options.layer)) ? { lane: targetLayer - 1 } : {}),
+      lane: targetLayer - 1,
     });
+    const moveError=getVisualOverlayMoveError([...visualOverlaySegments,overlay],overlay.id,{},trackLocks,trackVisibility);
+    if(moveError) return void notify(moveError);
     setVisualOverlaySegments((items) => [...items, overlay]);
+    setVideoTrackCount(count => Math.max(count, targetLayer+1));
     setSelectedVisualOverlayId(overlay.id);
     setSelectedVisualSegmentId("");
     setSelectedTrack("overlay");
-    notify("已添加为画中画，可在预览中拖动、缩放和旋转");
+    notify(`已添加到视频轨道 ${targetLayer+1}，可独立移动、裁短与调整画面`);
   };
   const updateVisualOverlayById = (overlayId, transform) => {
-    if (!overlayId || trackLocks.overlay) return;
+    if (!overlayId || isVisualOverlayLocked(visualOverlaySegments.find(item=>item.id===overlayId),trackLocks)) return;
     setVisualOverlaySegments((items) => items.map((item) => {
       if (item.id !== overlayId) return item;
       const localTime = Math.max(0, currentTime - item.start);
@@ -1223,10 +1230,15 @@ export function App() {
   const updateSelectedVisualOverlay = (transform) => updateVisualOverlayById(selectedVisualOverlayId, transform);
   const updateSelectedVisualOverlayEffects = (change) => {
     const overlay = visualOverlaySegments.find((item) => item.id === selectedVisualOverlayId);
-    if (!overlay || trackLocks.overlay) return;
+    if (!overlay || isVisualOverlayLocked(overlay,trackLocks)) return;
+    const timing=change.timing || (Number.isFinite(change.playbackRate)?{playbackRate:change.playbackRate}:null);
+    if(timing) {
+      const error=getVisualOverlayMoveError(visualOverlaySegments,overlay.id,timing,trackLocks,trackVisibility);
+      if(error) return void notify(error);
+    }
     setVisualOverlaySegments((items) => items.map((item) => {
       if (item.id !== overlay.id) return item;
-      if (Number.isFinite(change.playbackRate) && item.type === "video") return updateVisualSegmentPlaybackRate(item, change.playbackRate);
+      if (Number.isFinite(change.playbackRate) && item.type === "video") return updateVisualOverlayTiming(item,{playbackRate:change.playbackRate});
       if (change.baseTransform) return { ...item, baseTransform: normalizeVisualTransform({ ...item.baseTransform, ...change.baseTransform }) };
       if (change.keyframe) return { ...item, keyframes: upsertVisualKeyframe(item.keyframes, change.keyframe.time, change.keyframe) };
       if (change.propertyKeyframe) return { ...item, keyframes: upsertVisualPropertyKeyframe(item.keyframes, change.propertyKeyframe.time, change.propertyKeyframe.key, change.propertyKeyframe.value) };
@@ -1238,7 +1250,7 @@ export function App() {
       if (change.clickRipple) return { ...item, clickRipple: normalizeClickRippleEffect(change.clickRipple) };
       if (change.cinematicDepth) return { ...item, cinematicDepth: normalizeCinematicDepth(change.cinematicDepth) };
       if (change.photoParallax) return { ...item, photoParallax: normalizePhotoParallax(change.photoParallax) };
-      if (change.timing) return { ...item, ...change.timing };
+      if (change.timing) return updateVisualOverlayTiming(item,change.timing);
       if (typeof change.filterId === "string") return { ...item, filterId: change.filterId };
       return item;
     }));
@@ -1312,6 +1324,8 @@ export function App() {
     markTimelineViewRestored: (hasContent) => { timelineImportRestoreRef.current = hasContent; },
     sourceAudioAssetId, sourceAudioLinked, sourceAudioName, sourceAudioStart, sourceAudioVolume, sourceAudioSpatialEffect, sourceAudioSpatialAmount, speed, stickerSegments,
     timelineZoom, trackLocks, trackVisibility, visualSegments, visualOverlaySegments, volume,
+    videoTrackCount, setVideoTrackCount,
+    linkedSourceAudioSegments,
   });
 
   const {
@@ -1360,6 +1374,7 @@ export function App() {
     notify, renderedVisualSegments, seekTo, setSelectedSegmentId, setSelectedTrack,
     setSelectedVisualSegmentId, setTimelineClipDrag, suppressTimelineClipClickRef,
     timelineClipDragRef, timelineDuration, trackLocks, visualSegments, pauseForTimelineEdit,
+    videoTrackCount, trackVisibility,
     setTimelineHorizon,
     stickerSegments, sourceAudioDuration, sourceAudioStart, musicDuration, musicStart, musicSegments, currentTime, setSnapGuide,
     visualOverlaySegments, setVisualOverlaySegments, setSelectedVisualOverlayId, trackScrollRef,
@@ -1449,7 +1464,7 @@ export function App() {
           deleteUserAsset, downloadBlob, draggedAssetId,
           estimatedDuration, fileInputRef, generateCaptionsFromSourceAudio, handleAssetClick,
           handleAssetPointerDown, handleCaptionPositionChange, handleFiles, handleStickerClick, confirmStickerSelection,
-          imageSrc, isDragging, mediaTab, musicBlob, musicDuration, musicName, musicVolume,
+          imageSrc, isDragging, mediaTab, musicBlob, musicDuration, musicName, musicVolume, projectCatalog,
           libraryType, libraryQuery, setLibraryQuery, selectLibraryType, libraryStatus, libraryError, libraryProvider,
           assetDownloadStates, prefetchLibraryAsset,
           notify, openAvatarPanel, previewVisionAnalysis, previewVisionKey, smartMode, setSmartMode,
@@ -1568,14 +1583,11 @@ export function App() {
           onUpdateVisualOverlay={updateVisualOverlayById}
           visualOverlayMaskEditable={visualCanvasEditMode === "mask"}
           onUpdateVisualOverlayMask={(mask) => updateSelectedVisualOverlayEffects({ mask })}
-          onReorderVisualOverlay={(id, direction) => setVisualOverlaySegments((items) => {
-            const ordered = [...items].sort((a, b) => (a.layer || 1) - (b.layer || 1));
-            const index = ordered.findIndex((item) => item.id === id);
-            const target = Math.max(0, Math.min(ordered.length - 1, index + direction));
-            if (index < 0 || index === target) return items;
-            [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
-            return ordered.map((item, layer) => ({ ...item, layer: layer + 1 }));
-          })}
+          onReorderVisualOverlay={(id, direction) => {
+            const result=reorderVideoTrack(visualOverlaySegments,id,direction,trackLocks,trackVisibility,videoTrackCount);
+            if(result.error) return void notify(result.error);
+            setVisualOverlaySegments(result.segments);
+          }}
         />
 
         <VoicePanel
@@ -1729,6 +1741,8 @@ export function App() {
         redo={redo}
         handleDeleteTrack={handleDeleteTrack}
         handleDeleteTimelineSelection={handleDeleteTimelineSelection}
+        videoTrackCount={videoTrackCount}
+        setVideoTrackCount={setVideoTrackCount}
         handleDuplicateTrack={handleDuplicateTrack}
         handleCutTrack={handleCutTrack}
         canPreview={canPreview}

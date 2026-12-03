@@ -467,14 +467,7 @@ export async function reverseAudioBlob(blob) {
   }
 }
 
-export function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 800);
-}
+export { downloadBlob } from "./downloadBlob.js";
 
 export function loadImage(src) {
   return new Promise((resolve, reject) => {

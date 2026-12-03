@@ -3,6 +3,8 @@ import { VOICES } from "../config/editor.js";
 import { getRemoteAssetBlob } from "../lib/remoteAssetCache.js";
 import { fetchJijiangIndexVoices } from "../lib/jijiangIndexTts.js";
 import { VECTOR_ASSETS } from "../lib/vectorAssets.js";
+import { shouldLoadOnlineMedia } from "../lib/projectMediaCatalog.js";
+import { useProjectMediaCatalog } from "./useProjectMediaCatalog.js";
 
 const DEFAULT_QUERY = { image: "nature", video: "nature", audio: "ambient", vector: "" };
 
@@ -110,7 +112,9 @@ async function searchOpenverseAudio(query, signal) {
     .slice(0, 24);
 }
 
-export function useEditorCatalog(voiceFilter) {
+export function useEditorCatalog(voiceFilter, { mediaTab = "project" } = {}) {
+  const projectCatalog = useProjectMediaCatalog(mediaTab === "project");
+  const onlineEnabled = shouldLoadOnlineMedia(mediaTab);
   const [libraryType, setLibraryType] = useState("image");
   const [libraryQuery, setLibraryQuery] = useState(DEFAULT_QUERY.image);
   const [builtInAssets, setBuiltInAssets] = useState([]);
@@ -138,6 +142,7 @@ export function useEditorCatalog(voiceFilter) {
 
   useEffect(() => {
     const controller = new AbortController();
+    if (!onlineEnabled) return () => controller.abort();
     if (libraryType === "vector") {
       const query = libraryQuery.trim().toLocaleLowerCase();
       const assets = query
@@ -157,14 +162,15 @@ export function useEditorCatalog(voiceFilter) {
           : pexelsKey
             ? await searchPexels(libraryType, query, pexelsKey, controller.signal)
             : await searchCommons(libraryType, query, controller.signal);
+        if (controller.signal.aborted) return;
         setBuiltInAssets(assets); setLibraryStatus("ready");
       } catch (error) {
-        if (error.name === "AbortError") return;
+        if (controller.signal.aborted || error.name === "AbortError") return;
         setBuiltInAssets([]); setLibraryStatus("error"); setLibraryError(error.message || "Unable to load media");
       }
     }, 320);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [libraryQuery, libraryType, pexelsKey]);
+  }, [libraryQuery, libraryType, pexelsKey, onlineEnabled]);
 
   const selectLibraryType = (type) => { setLibraryType(type); setLibraryQuery(DEFAULT_QUERY[type]); };
   const prefetchLibraryAsset = async (asset) => {
@@ -182,5 +188,5 @@ export function useEditorCatalog(voiceFilter) {
       setAssetDownloadStates((states) => ({ ...states, [asset.id]: { status: "error", progress: 0 } }));
     }
   };
-  return { builtInAssets, filteredVoices, voices, libraryType, libraryQuery, setLibraryQuery, selectLibraryType, libraryStatus, libraryError, assetDownloadStates, prefetchLibraryAsset, libraryProvider: libraryType === "vector" ? "内置素材" : libraryType === "audio" ? "Openverse Music" : pexelsKey ? "Pexels" : "Wikimedia Commons" };
+  return { builtInAssets: mediaTab === "project" ? projectCatalog.assets : builtInAssets, projectCatalog, filteredVoices, voices, libraryType, libraryQuery, setLibraryQuery, selectLibraryType, libraryStatus, libraryError, assetDownloadStates, prefetchLibraryAsset, libraryProvider: libraryType === "vector" ? "内置素材" : libraryType === "audio" ? "Openverse Music" : pexelsKey ? "Pexels" : "Wikimedia Commons" };
 }

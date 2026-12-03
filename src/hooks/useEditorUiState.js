@@ -18,7 +18,7 @@ export function useEditorUiState() {
   const [exportProgress, setExportProgress] = useState(0);
   const [exportPhase, setExportPhase] = useState("");
   const [activeTool, setActiveTool] = useState("media");
-  const [mediaTab, setMediaTab] = useState("upload");
+  const [mediaTab, setMediaTab] = useState("project");
   const [voiceTab, setVoiceTab] = useState("synthesis");
   const [voiceFilter, setVoiceFilter] = useState("all");
   const [showVoiceFilter, setShowVoiceFilter] = useState(false);

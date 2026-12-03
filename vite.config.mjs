@@ -35,7 +35,7 @@ export default defineConfig({
     headers: isolationHeaders,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:2348",
+        target: process.env.JIJIANG_EDITOR_API_TARGET || "http://127.0.0.1:2348",
         changeOrigin: true,
       },
     },

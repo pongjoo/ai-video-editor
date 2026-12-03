@@ -10,7 +10,15 @@ async function request(sessionId, suffix, init, {fetchImpl = globalThis.fetch, s
   return result;
 }
 export function requestEditorRender(sessionId, intent, options) {
-  return request(sessionId, '', {method: 'POST', headers: {'Content-Type': 'application/json', 'Idempotency-Key': intent.key}, body: JSON.stringify({expected_revision: intent.revision, mode: intent.mode})}, options);
+  return request(sessionId, '', {method: 'POST', headers: {'Content-Type': 'application/json', 'Idempotency-Key': intent.key}, body: JSON.stringify({expected_revision: intent.revision, mode: intent.mode, engine: intent.engine || 'legacy'})}, options);
+}
+export async function readEditorRenderEngines(sessionId, {fetchImpl = globalThis.fetch, signal} = {}) {
+  if (!/^editor_[a-f0-9]{32}$/.test(sessionId)) throw new Error('精编会话 ID 无效');
+  const response = await fetchImpl(`/api/editor-sessions/${sessionId}/render-engines`, {credentials: 'same-origin', cache: 'no-store', signal: signal || AbortSignal.timeout(15000)});
+  const result = await response.json();
+  if (!response.ok) throw new EditorSessionBridgeError(result.message || '无法查询渲染引擎', {code: result.code, status: response.status});
+  if (typeof result.concat?.available !== 'boolean') throw new Error('渲染引擎状态返回结构无效');
+  return result;
 }
 function jobSuffix(id) {
   if (!renderIdPattern.test(id)) throw new Error('精编任务 ID 无效');

@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { applyCommandPlan, inspectClip, inspectProject, inspectTrack, inspectTranscript } from "../src/lib/projectCommandEngine.js";
 import { buildFfmpegRenderPlan } from "../src/lib/projectRenderPlan.js";
+import {probeRenderMedia} from './probe-render-media.mjs';
 import { publishRenderOutput } from "./render-output.mjs";
 
 const PROJECT_FILE = "project.json";
@@ -108,7 +109,8 @@ async function renderProject(renderPath) {
       await writeFile(extractedPath, bytes);
       extractedFiles.set(archivePath, extractedPath);
     }
-    const renderPlan = buildFfmpegRenderPlan({ project: payload.project, media: payload.media, extractedFiles, settings: request.render });
+    const media=await probeRenderMedia(payload.media,extractedFiles);
+    const renderPlan = buildFfmpegRenderPlan({ project: payload.project, media, extractedFiles, settings: request.render });
     await mkdir(dirname(outputPath), { recursive: true });
     await executeFile("ffmpeg", [...renderPlan.args, temporaryOutput], { signal: abortController.signal, maxBuffer: 10 * 1024 * 1024 });
     const { stdout } = await executeFile("ffprobe", ["-v", "error", "-count_frames", "-show_entries", "format=duration:stream=codec_type,width,height,duration,nb_read_frames", "-of", "json", temporaryOutput], { signal: abortController.signal });

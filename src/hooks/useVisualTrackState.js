@@ -11,6 +11,7 @@ export function useVisualTrackState() {
   const [visualSegments, setVisualSegments] = useState([]);
   const [selectedVisualSegmentId, setSelectedVisualSegmentId] = useState("");
   const [visualOverlaySegments, setVisualOverlaySegments] = useState([]);
+  const [videoTrackCount, setVideoTrackCount] = useState(1);
   const [selectedVisualOverlayId, setSelectedVisualOverlayId] = useState("");
   const [selectedFilterId, setSelectedFilterId] = useState("none");
   const [selectedTransitionId, setSelectedTransitionId] = useState("none");
@@ -27,5 +28,6 @@ export function useVisualTrackState() {
     setSelectedVisualSegmentId, setStickerSegments, setVisualSegments, setVisualType,
     stickerSegments, visualSegments, visualType, visualOverlaySegments,
     selectedVisualOverlayId, setVisualOverlaySegments, setSelectedVisualOverlayId,
+    videoTrackCount, setVideoTrackCount,
   };
 }

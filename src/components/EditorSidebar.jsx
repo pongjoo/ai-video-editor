@@ -94,6 +94,7 @@ export function EditorSidebar({ model: d }) {
             handleFiles={d.handleFiles}
             imageSrc={d.imageSrc}
             builtInAssets={d.builtInAssets}
+            projectCatalog={d.projectCatalog}
             libraryType={d.libraryType}
             libraryQuery={d.libraryQuery}
             setLibraryQuery={d.setLibraryQuery}

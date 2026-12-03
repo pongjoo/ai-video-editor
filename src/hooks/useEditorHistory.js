@@ -25,6 +25,7 @@ function createSnapshot(d) {
     captionsEnabled: d.captionsEnabled,
     visualSegments: cloneItems(d.visualSegments),
     visualOverlaySegments: cloneItems(d.visualOverlaySegments),
+    videoTrackCount: d.videoTrackCount,
     imageSrc: d.imageSrc,
     imageName: d.imageName,
     imageMeta: d.imageMeta,
@@ -90,6 +91,7 @@ export function createEditorSnapshotSignature(snapshot) {
     captionsEnabled: snapshot.captionsEnabled,
     visuals: snapshot.visualSegments.map(mediaIdentity),
     visualOverlays: (snapshot.visualOverlaySegments ?? []).map(mediaIdentity),
+    videoTrackCount: snapshot.videoTrackCount,
     image: {
       name: snapshot.imageName,
       meta: snapshot.imageMeta,
@@ -159,6 +161,7 @@ function restoreSnapshot(snapshot, d) {
   d.setCaptionsEnabled(snapshot.captionsEnabled);
   d.setVisualSegments(visualSegments);
   d.setVisualOverlaySegments(visualOverlaySegments);
+  d.setVideoTrackCount(snapshot.videoTrackCount ?? 1);
   d.setImageSrc(restoredImage?.src || snapshot.imageSrc);
   d.setImageName(snapshot.imageName);
   d.setImageMeta(snapshot.imageMeta);

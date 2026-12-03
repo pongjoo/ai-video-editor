@@ -1,6 +1,7 @@
 import { MIN_VISUAL_SEGMENT_SECONDS } from "../config/editor.js";
 import { cloneVisualSegment, createVisualSegment, getVisualSegmentTimeline, getVisualSegmentsTotal, isTimedSegmentLaneLocked, makeId, materializeCaptionTimings } from "./timeline.js";
 import { normalizeVisualKeyframes, resolveVisualTransform } from "./visualEffects.js";
+import { isVisualOverlayLocked } from "./visualOverlayTimeline.js";
 
 const MIN_CAPTION_SPLIT_SECONDS = 0.2;
 
@@ -165,10 +166,10 @@ export function createTimelineCutActions(d) {
     d.notify("已在播放头位置切开音乐片段");
   };
   const handleCutOverlaySegment = () => {
-    if (d.trackLocks.overlay) return void d.notify(d.t("effectClipLocked"));
     const index = d.visualOverlaySegments.findIndex((segment) => segment.id === d.selectedVisualOverlayId);
     const source = d.visualOverlaySegments[index];
-    if (!source) return void d.notify("请先选择一个画中画片段");
+    if (!source) return void d.notify("请先选择一个视频片段");
+    if (isVisualOverlayLocked(source, d.trackLocks)) return void d.notify(d.t("effectClipLocked"));
     const start = Math.max(0, Number(source.start) || 0);
     const duration = Math.max(0, Number(source.duration) || 0);
     const time = Math.max(start, Math.min(start + duration, d.currentTime));

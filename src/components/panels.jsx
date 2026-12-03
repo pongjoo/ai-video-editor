@@ -68,6 +68,8 @@ import { getVoiceCloneTestSentence, synthesizeBaseVoice } from "../lib/baseVoice
 import { encodeHojoReference } from "../lib/hojoTtsRuntime.js";
 import { createVoiceCloneProfile } from "../lib/voiceCloneProfile.js";
 import { HOJO_NATIVE_CLONE_ENGINE } from "../lib/voiceGenerationPlan.js";
+import { ProjectMediaControls } from "./ProjectMediaControls.jsx";
+import "./project-media.css";
 
 export function MediaPanel({
   t,
@@ -79,6 +81,7 @@ export function MediaPanel({
   handleFiles,
   selectedLibraryAssetId,
   builtInAssets,
+  projectCatalog,
   libraryType,
   libraryQuery,
   setLibraryQuery,
@@ -103,12 +106,12 @@ export function MediaPanel({
   canReplaceCurrentVisual = false,
   onUseAsMusic,
 }) {
-  const assets = mediaTab === "library" ? builtInAssets : userAssets;
+  const assets = mediaTab === "library" || mediaTab === "project" ? builtInAssets : userAssets;
   const [vectorCategory, setVectorCategory] = useState("all");
-  const visibleAssets = libraryType === "vector" && vectorCategory !== "all"
+  const visibleAssets = mediaTab === "library" && libraryType === "vector" && vectorCategory !== "all"
     ? assets.filter((asset) => asset.category === vectorCategory)
     : assets;
-  const selectedAsset = [...userAssets, ...builtInAssets].find((asset) => asset.id === selectedLibraryAssetId) ?? null;
+  const selectedAsset = [...userAssets, ...builtInAssets].find((asset) => asset.id === selectedLibraryAssetId && !asset.unavailable) ?? null;
   const assetIntentTimerRef = useRef(null);
   const [previewAsset, setPreviewAsset] = useState(null);
   const [aiVectorOpen, setAiVectorOpen] = useState(false);
@@ -150,6 +153,7 @@ export function MediaPanel({
             <button
               type="button"
               className="asset-row-button"
+              disabled={asset.unavailable}
               onPointerDown={(event) => handleAssetPointerDown(event, asset)}
               onPointerEnter={() => {
                 if (mediaTab !== "library") return;
@@ -177,18 +181,19 @@ export function MediaPanel({
           </div>
         ))
       ) : (
-        <div className="empty-state">{mediaTab === "library" ? (libraryError || t("libraryEmpty")) : t("emptyAssets")}</div>
+        <div className="empty-state">{mediaTab === "project" ? "当前项目没有符合条件的素材" : mediaTab === "library" ? (libraryError || t("libraryEmpty")) : t("emptyAssets")}</div>
       )}
     </div>
   );
 
   return (
     <>
-      <div className="tabs">
+      <div className="tabs project-media-tabs">
         {[
+          ["project", "项目素材"],
           ["upload", t("uploadTab")],
-          ["library", t("libraryTab")],
-          ["mine", t("mineTab")],
+          ["library", "在线素材"],
+          ["mine", "本次编辑素材"],
         ].map(([id, label]) => (
           <button className={mediaTab === id ? "is-active" : ""} type="button" key={id} onClick={() => setMediaTab(id)}>
             {label}
@@ -196,7 +201,7 @@ export function MediaPanel({
         ))}
       </div>
 
-      {mediaTab === "upload" ? (
+      {mediaTab === "project" ? <ProjectMediaControls catalog={projectCatalog}>{renderAssetList(assets)}</ProjectMediaControls> : mediaTab === "upload" ? (
         <>
           <button
             className={`drop-zone ${isDragging ? "is-dragging" : ""}`}
@@ -2062,7 +2067,8 @@ export function VisualEffectsPanel({
           </div></section>
           <label><span>{t("clipStart", "Start time")}</span><input type="number" min="0" step="0.1" value={segment.start} onChange={(event) => onChange?.({ timing: { start: Math.max(0, Number(event.target.value) || 0) } })} /></label>
           <label><span>{t("clipDuration", "Duration")}</span><input type="number" min="0.1" step="0.1" value={segment.duration} onChange={(event) => onChange?.({ timing: { duration: Math.max(0.1, Number(event.target.value) || 0.1) } })} /></label>
-          <label><span>{t("layer", "Layer")}</span><input type="number" min="1" step="1" value={segment.layer || 1} onChange={(event) => onChange?.({ timing: { layer: Math.max(1, Math.round(Number(event.target.value) || 1)) } })} /></label>
+          <label><span>视频轨道编号</span><input aria-label="视频轨道编号" type="number" min="2" max="32" step="1" value={(segment.layer || 1) + 1} onChange={(event) => onChange?.({ timing: { layer: Math.max(1, Math.min(31, Math.round(Number(event.target.value) || 2) - 1)) } })} /></label>
+          <p className="visual-speed-hint">视频 1 为主轨。编号越大，画面越靠前；可拖动片段跨轨，锁定轨道不可修改。</p>
           {isVideo ? <label className="switch-row"><input type="checkbox" checked={segment.muted === true} onChange={(event) => onChange?.({ timing: { muted: event.target.checked } })} />{t("overlayMute", "Mute video audio")}</label> : null}
           <button className="panel-secondary visual-overlay-delete" type="button" onClick={onDelete}><Trash size={14} />{t("delete")}</button>
         </section> : null}

@@ -89,3 +89,39 @@ test("linked captions and voices remain untouched when their tracks are locked",
   assert.deepEqual([...plan.caption], []);
   assert.deepEqual([...plan.audio], []);
 });
+
+test("deleting visuals or selecting voices cannot delete a locked individual voice lane", () => {
+  const audioSegments = [{ id: "voice-locked", lane: 1, start: 0, duration: 2, visualSegmentId: "visual-a" }];
+  const plan = buildTimelineBatchDeletePlan({
+    selectionKeys: new Set(["image:visual-a", "audio:voice-locked"]),
+    visualSegments: [{ id: "visual-a", duration: 2 }],
+    captionSegments: [{ id: "caption-a", visualSegmentId: "visual-a", audioSegmentId: "voice-locked", start: 0, end: 2 }],
+    audioSegments,
+    lockedTracks: { "audio-1": true },
+  });
+  assert.deepEqual([...plan.image], ["visual-a"]);
+  assert.deepEqual([...plan.audio], []);
+});
+
+test("cross-type selection deletes only selected timeline objects, preserving source library and input arrays", () => {
+  const collections = {
+    visualSegments: [{ id: "v1", assetId: "source-video", duration: 2 }, { id: "v2", assetId: "source-video", duration: 2 }],
+    visualOverlaySegments: [{ id: "o1", assetId: "source-video" }],
+    captionSegments: [{ id: "c1", visualSegmentId: "v2" }, { id: "c2", visualSegmentId: "v2" }],
+    audioSegments: [{ id: "a1" }, { id: "a2" }],
+    musicSegments: [{ id: "m1" }, { id: "m2" }],
+    userAssets: [{ id: "source-video", src: "/original-video.mp4" }],
+  };
+  const before = structuredClone(collections);
+  const plan = buildTimelineBatchDeletePlan({
+    ...collections,
+    selectionKeys: new Set(["image:v1", "overlay:o1", "caption:c1", "audio:a1", "music:m1"]),
+  });
+  const result = filterTimelineItemsByDeletePlan(collections, plan);
+  assert.deepEqual(Object.fromEntries(Object.entries(result).map(([key, items]) => [key, items.map((item) => item.id)])), {
+    visualSegments: ["v2"], visualOverlaySegments: [], captionSegments: ["c2"],
+    audioSegments: ["a2"], musicSegments: ["m2"], userAssets: ["source-video"],
+  });
+  assert.deepEqual(collections, before, "original state remains available to undo history");
+  assert.equal(result.userAssets, collections.userAssets, "source media must not be deleted");
+});

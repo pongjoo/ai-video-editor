@@ -1,23 +1,72 @@
 import { normalizeVisualKeyframes, resolveVisualTransform, upsertVisualKeyframe } from "./visualEffects.js";
-import { createVisualSegment, packTimedSegmentsIntoLanes } from "./timeline.js";
+import { createVisualSegment } from "./timeline.js";
 import { normalizeVectorDesign } from "./vectorDesign.js";
 import { normalizeVisualClipAnimation } from "./visualClipAnimations.js";
 import { normalizeSubjectEffect } from "./subjectEffects.js";
+import {getContainedVisualSize} from './visualComposition.js';
 
 export const DEFAULT_OVERLAY_SECONDS = 5;
+export const MAX_VIDEO_TRACKS = 32;
+
+export function getVisualOverlayLane(segment) {
+  return Number.isInteger(segment?.lane) && segment.lane >= 0
+    ? segment.lane : Math.max(0, Math.round(Number(segment?.layer) || 1) - 1);
+}
+
+export function normalizeVideoTrackCount(count, segments = []) {
+  const result = Math.max(1, Math.floor(Number(count) || 1), ...segments.map((segment) => getVisualOverlayLane(segment) + 2));
+  if (!Number.isFinite(result) || result > MAX_VIDEO_TRACKS) throw new RangeError(`视频轨道最多 ${MAX_VIDEO_TRACKS} 条，请减少轨道后再打开或导出`);
+  return result;
+}
+
+export function getVisualOverlayLanes(segments = [], count = 1) {
+  const lanes = Array.from({ length: normalizeVideoTrackCount(count, segments) - 1 }, () => []);
+  for (const segment of segments) lanes[getVisualOverlayLane(segment)].push(segment);
+  return lanes;
+}
+
+export function isVisualOverlayLocked(segment, locks = {}) {
+  return Boolean(locks.overlay || locks[`overlay-${getVisualOverlayLane(segment)}`]);
+}
+
+// Stable lane ids are also the lock keys. Removing a clip must not renumber tracks.
 
 export function compactVisualOverlayLanes(segments = []) {
-  const occupiedLanes = packTimedSegmentsIntoLanes(segments, { preferredLaneKey: "lane" })
-    .filter((lane) => lane.length);
-  const laneById = new Map();
-  occupiedLanes.forEach((lane, laneIndex) => {
-    lane.forEach((segment) => laneById.set(segment.id, laneIndex));
-  });
   return segments.map((segment) => {
-    const lane = laneById.get(segment.id);
-    if (!Number.isInteger(lane) || (segment.lane === lane && segment.layer === lane + 1)) return segment;
+    const lane = getVisualOverlayLane(segment);
+    if (segment.lane === lane && segment.layer === lane + 1) return segment;
     return { ...segment, lane, layer: lane + 1 };
   });
+}
+
+/** Swap whole adjacent tracks, not only the focused clip's paint order. */
+export function reorderVideoTrack(segments, id, direction, locks = {}, visibility = {}, count = 1) {
+  const source = segments.find((segment) => segment.id === id);
+  if (!source) return { segments, error: "所选视频片段已不存在" };
+  const delta = direction === "up" || direction === 1 ? 1 : direction === "down" || direction === -1 ? -1 : 0;
+  if (!delta) return { segments, error: "无效的视频轨道移动方向" };
+  const from = getVisualOverlayLane(source);
+  const to = from + delta;
+  let trackCount;
+  try { trackCount = normalizeVideoTrackCount(count, segments); }
+  catch (error) { return { segments, error: error.message }; }
+  if (to < 0 || to >= trackCount - 1) return { segments, error: "" };
+  if (locks.overlay || locks[`overlay-${from}`] || locks[`overlay-${to}`]) {
+    return { segments, error: "相邻视频轨道已锁定，无法交换层级" };
+  }
+  if (visibility.overlay === false || visibility[`overlay-${from}`] === false || visibility[`overlay-${to}`] === false
+    || segments.some((segment) => segment.hidden === true && [from, to].includes(getVisualOverlayLane(segment)))) {
+    return { segments, error: "相邻视频轨道已隐藏，请先显示该轨道" };
+  }
+  return {
+    error: "",
+    segments: segments.map((segment) => {
+      const lane = getVisualOverlayLane(segment);
+      if (lane !== from && lane !== to) return segment;
+      const nextLane = lane === from ? to : from;
+      return { ...segment, lane: nextLane, layer: nextLane + 1 };
+    }),
+  };
 }
 
 export function reorderSingleVisualOverlayLane(segments = [], segmentId, fromLane, toLane) {
@@ -58,23 +107,17 @@ export function getVisualOverlayContainBox(overlay, frameAspectRatio) {
 }
 
 export function getVisualOverlayPixelBox(overlay, frameSize) {
-  const frameWidth = Math.max(1, Number(frameSize?.width) || 1);
-  const frameHeight = Math.max(1, Number(frameSize?.height) || 1);
-  const sourceAspectRatio = overlay?.width > 0 && overlay?.height > 0
-    ? overlay.width / overlay.height
-    : 1;
-  if (sourceAspectRatio >= frameWidth / frameHeight) {
-    return { width: frameWidth, height: frameWidth / sourceAspectRatio };
-  }
-  return { width: frameHeight * sourceAspectRatio, height: frameHeight };
+  return getContainedVisualSize(overlay,frameSize);
 }
 
 export function createVisualOverlaySegment(asset, start = 0, options = {}) {
-  const duration = Math.max(0.1, Number(options.duration ?? asset?.duration) || DEFAULT_OVERLAY_SECONDS);
+  const playbackRate = Math.max(0.25, Math.min(4, Number(options.playbackRate ?? asset?.playbackRate) || 1));
+  const availableSource = Math.max(0, Number(asset?.sourceDuration ?? asset?.duration) || 0);
+  const duration = Math.max(0.1, Number(options.duration) || (asset?.type === "video" && availableSource ? availableSource / playbackRate : Number(asset?.duration)) || DEFAULT_OVERLAY_SECONDS);
   const baseTransform = {
-    x: 27,
-    y: -24,
-    scale: 0.34,
+    x: 0,
+    y: 0,
+    scale: 1,
     rotation: 0,
     opacity: 1,
     ...(options.baseTransform || {}),
@@ -82,7 +125,7 @@ export function createVisualOverlaySegment(asset, start = 0, options = {}) {
   return {
     id: options.id || `overlay-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     assetId: asset?.id || "",
-    name: asset?.name || "画中画",
+    name: asset?.name || "视频片段",
     nameKey: asset?.nameKey || "",
     type: asset?.type === "video" ? "video" : "image",
     kind: asset?.kind || "",
@@ -98,14 +141,15 @@ export function createVisualOverlaySegment(asset, start = 0, options = {}) {
       Number(asset?.trackFrameDuration ?? asset?.sourceDuration ?? asset?.duration) || 0,
     ),
     sourceStart: Math.max(0, Number(asset?.sourceStart) || 0),
-    sourceDuration: Math.max(0, Number(asset?.sourceDuration) || Number(asset?.duration) || 0),
-    playbackRate: Math.max(0.25, Math.min(4, Number(options.playbackRate ?? asset?.playbackRate) || 1)),
+    sourceDuration: asset?.type === "video" ? duration * playbackRate : availableSource,
+    sourceMediaDuration: Math.max(0, Number(asset?.sourceMediaDuration ?? asset?.trackFrameDuration) || (Math.max(0, Number(asset?.sourceStart) || 0) + availableSource)),
+    playbackRate,
     start: Math.max(0, Number(start) || 0),
     duration,
     muted: options.muted === true,
-    volume: Math.max(0, Math.min(1, Number(options.volume) || 1)),
-    layer: Math.max(1, Number(options.layer) || 1),
-    ...(Number.isInteger(options.lane) && options.lane >= 0 ? { lane: options.lane } : {}),
+    volume: Math.max(0, Math.min(1, Number.isFinite(Number(options.volume)) ? Number(options.volume) : 1)),
+    layer: getVisualOverlayLane(options) + 1,
+    lane: getVisualOverlayLane(options),
     baseTransform,
     keyframes: normalizeVisualKeyframes(options.keyframes || []),
     mask: {
@@ -151,11 +195,61 @@ export function createMainVisualFromOverlay(overlay) {
     vectorDesign: overlay.vectorDesign,
     playbackRate: overlay.playbackRate,
     }),
+    sourceStart: overlay.sourceStart,
+    sourceDuration: overlay.sourceDuration,
+    sourceMediaDuration: overlay.sourceMediaDuration,
+    baseTransform: overlay.baseTransform,
     mask: overlay.mask,
     animation: overlay.animation,
     filterId: overlay.filterId,
     ...(overlay.subjectEffect ? { subjectEffect: normalizeSubjectEffect(overlay.subjectEffect) } : {}),
   };
+}
+
+/** Trim timeline edges while keeping their source frames aligned, including sped-up clips. */
+export function trimVisualOverlaySegment(segment, requestedStart, requestedEnd) {
+  const rate = segment.type === "video" ? Math.max(0.25, Math.min(4, Number(segment.playbackRate) || 1)) : 1;
+  const initialStart = Math.max(0, Number(segment.start) || 0);
+  const sourceStart = Math.max(0, Number(segment.sourceStart) || 0);
+  const earliestStart = segment.type === "video" ? Math.max(0, initialStart - sourceStart / rate) : 0;
+  const start = Math.max(earliestStart, Math.min(Number(requestedStart), Number(requestedEnd) - 0.1));
+  const nextSourceStart = Math.max(0, sourceStart + (start - initialStart) * rate);
+  const mediaDuration = Number(segment.sourceMediaDuration) || Number(segment.trackFrameDuration) || sourceStart + (Number(segment.sourceDuration) || segment.duration * rate);
+  const maxDuration = segment.type === "video" ? Math.max(0.1, (mediaDuration - nextSourceStart) / rate) : Infinity;
+  const duration = Math.max(0.1, Math.min(maxDuration, Number(requestedEnd) - start));
+  return { ...segment, start, duration, ...(segment.type === "video" ? { sourceStart: nextSourceStart, sourceDuration: duration * rate, sourceMediaDuration: mediaDuration } : {}) };
+}
+
+export function updateVisualOverlayTiming(segment, patch = {}) {
+  const oldRate = Math.max(0.25, Math.min(4, Number(segment.playbackRate) || 1));
+  const playbackRate = Math.max(0.25, Math.min(4, Number(patch.playbackRate ?? oldRate) || 1));
+  const sourceDuration = Number(segment.sourceDuration) || segment.duration * oldRate;
+  const next = { ...segment, ...patch, playbackRate };
+  if (patch.layer !== undefined) next.lane = Math.max(0, Math.round(Number(patch.layer) || 1) - 1);
+  if (patch.lane !== undefined) next.lane = Math.max(0, Math.round(Number(patch.lane) || 0));
+  next.layer = getVisualOverlayLane(next) + 1;
+  next.start = Math.max(0, Number(next.start) || 0);
+  if (segment.type === "video") {
+    next.duration = patch.duration !== undefined ? Math.max(0.1, Number(patch.duration) || 0.1) : sourceDuration / playbackRate;
+    return trimVisualOverlaySegment(next, next.start, next.start + next.duration);
+  }
+  return next;
+}
+
+/** Empty message means this timing update preserves all per-track invariants. */
+export function getVisualOverlayMoveError(segments, id, patch = {}, locks = {}, visibility = {}) {
+  const source = segments.find((segment) => segment.id === id);
+  if (!source) return "所选视频片段已不存在";
+  if (isVisualOverlayLocked(source, locks)) return "当前视频轨道已锁定";
+  const candidate = updateVisualOverlayTiming(source, patch);
+  const lane = getVisualOverlayLane(candidate);
+  if (!Number.isFinite(lane) || lane >= MAX_VIDEO_TRACKS - 1) return `视频轨道最多 ${MAX_VIDEO_TRACKS} 条`;
+  if (isVisualOverlayLocked(candidate, locks)) return "目标视频轨道已锁定";
+  if (visibility.overlay === false || visibility[`overlay-${lane}`] === false) return "目标视频轨道已隐藏，请先显示该轨道";
+  if (segments.some((item) => item.id !== id && getVisualOverlayLane(item) === lane
+    && candidate.start < item.start + item.duration - 0.001
+    && item.start < candidate.start + candidate.duration - 0.001)) return "目标视频轨道的该时间段已有片段，请调整时间或选择空轨道";
+  return "";
 }
 
 export function getActiveVisualOverlays(segments = [], time = 0) {

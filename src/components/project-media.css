@@ -1,0 +1,9 @@
+.project-media-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.project-media-controls { display: grid; gap: 8px; margin: 12px 0; min-width: 0; }
+.project-media-controls label { display: grid; gap: 6px; }
+.project-media-controls select { width: 100%; min-width: 0; }
+.project-media-controls small { color: var(--text-muted, #9ca3af); line-height: 1.5; }
+.project-media-controls .library-search { display: flex; gap: 6px; }
+.project-media-controls input { min-width: 0; flex: 1; }
+.project-media-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 12px; font-size: 12px; }
+.asset-row-button:disabled { opacity: .55; cursor: not-allowed; }

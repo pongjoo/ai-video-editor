@@ -16,6 +16,18 @@ function fixture(overrides = {}) {
 }
 function graph(plan) { return plan.args[plan.args.indexOf("-filter_complex") + 1]; }
 
+test("fractional clip durations allocate frames by cumulative timeline boundaries", () => {
+  const data = fixture();
+  data.settings.frameRate = 30;
+  data.project.visualSegments = [1.683, 2.483, 6.783, 2.9].map(duration => ({
+    id: "a", type: "video", duration, sourceDuration: duration,
+  }));
+  const plan = buildFfmpegRenderPlan(data);
+  // 50 + 75 + 203 + 87 = 415, not four independently rounded spans.
+  for (const frames of [50, 75, 203, 87]) assert.match(graph(plan), new RegExp(`trim=end_frame=${frames}\\b`));
+  assert.ok(Math.abs(plan.duration - 13.849) < 1e-9);
+});
+
 test("cover crops to fill and contain preserves the complete source", () => {
   assert.match(graph(buildFfmpegRenderPlan(fixture({ fitMode: "cover" }))), /force_original_aspect_ratio=increase.*crop=64:64/);
   assert.match(graph(buildFfmpegRenderPlan(fixture({ fitMode: "contain" }))), /force_original_aspect_ratio=decrease.*pad=64:64/);
@@ -37,7 +49,7 @@ test("invalid numeric settings and contradictory source spans fail before FFmpeg
 });
 
 test("unsupported visible settings are not silently dropped", () => {
-  for (const extra of [{ baseTransform: { x: 10 } }, { speedCurve: { enabled: true } }, { smartFrame: { enabled: true } }]) {
+  for (const extra of [{ keyframes: [{time:0,x:10}] }, { speedCurve: { enabled: true } }, { smartFrame: { enabled: true } }]) {
     const data = fixture();
     Object.assign(data.project.visualSegments[0], extra);
     assert.throws(() => buildFfmpegRenderPlan(data), error => error.code === "UNSUPPORTED_RENDER_FEATURE" && error.message.includes("a"));

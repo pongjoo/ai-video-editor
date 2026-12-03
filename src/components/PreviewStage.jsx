@@ -23,6 +23,7 @@ import { resolveCaptionSegmentPlacement } from "../lib/captionLayout.js";
 import { CaptionOverlay } from "./CaptionOverlay.jsx";
 import { IconButton } from "./ui.jsx";
 import { getVisualOverlayPixelBox, resolveVisualOverlayTransform, snapVisualOverlayTransform } from "../lib/visualOverlayTimeline.js";
+import {getVisualLayerGeometry} from '../lib/visualComposition.js';
 import { getAnchoredResize } from "../lib/anchoredResize.js";
 import { getVisualFitRect } from "../lib/visualGeometry.js";
 import { getOverlayToolbarPosition } from "../lib/overlayToolbarPlacement.js";
@@ -78,13 +79,20 @@ function VisualOverlayMedia({ overlay, src, style, isPlaying, localTime }) {
   useEffect(() => {
     const video = videoRef.current;
     if (!video || overlay.type !== "video") return;
+    const sync=()=>{
     const playbackRate = Math.max(0.25, Math.min(4, Number(overlay.playbackRate) || 1));
-    const sourceTime = Math.max(0, Number(overlay.sourceStart) || 0) + Math.max(0, localTime) * playbackRate;
+    const sourceStart=Math.max(0,Number(overlay.sourceStart)||0);
+    const sourceSpan=Number(overlay.sourceDuration)||overlay.duration*playbackRate;
+    const sourceTime = sourceStart + Math.min(Math.max(0, localTime)*playbackRate,Math.max(0,sourceSpan-.001));
     video.playbackRate = playbackRate;
-    if (Number.isFinite(video.duration) && Math.abs(video.currentTime - sourceTime) > 0.12) video.currentTime = Math.min(sourceTime, Math.max(0, video.duration - 0.01));
-    if (isPlaying) video.play().catch(() => {});
+    video.volume=Math.max(0,Math.min(1,Number.isFinite(overlay.volume)?overlay.volume:1));
+    if (Number.isFinite(video.duration) && Math.abs(video.currentTime - sourceTime) > (isPlaying?.12:.001)) video.currentTime = Math.min(sourceTime, Math.max(0, video.duration - 0.001));
+    if (isPlaying && localTime*playbackRate<sourceSpan) video.play().catch(() => {});
     else video.pause();
-  }, [isPlaying, localTime, overlay.playbackRate, overlay.sourceStart, overlay.type]);
+    };
+    sync();video.addEventListener('loadedmetadata',sync);
+    return ()=>video.removeEventListener('loadedmetadata',sync);
+  }, [isPlaying, localTime, overlay.playbackRate, overlay.sourceStart, overlay.sourceDuration, overlay.duration, overlay.volume, overlay.type]);
   useEffect(() => {
     if (!depthRenderActive || !canvasRef.current) return undefined;
     let canceled = false;
@@ -200,7 +208,7 @@ export function PreviewStage({
   const focusPreviewOrientation = previewRatioValue > 1.1 ? "landscape" : previewRatioValue < 0.9 ? "portrait" : "square";
   const visibleStickers = stickers;
   const hasStickerOverlay = visibleStickers.some((sticker) => sticker?.src || sticker?.text);
-  const hasPreviewContent = Boolean(previewVisualSrc || hasStickerOverlay || visualOverlays.length);
+  const hasPreviewContent = Boolean(canPreview || previewVisualSrc || hasStickerOverlay || visualOverlays.length);
   const baseRenderedVisualSrc = previewVisualRenderSrc || previewVisualSrc;
   const activeObjectFit = visualObjectFit || fitMode;
   const activeObjectPosition = visualObjectPosition || "50% 50%";
@@ -800,6 +808,7 @@ export function PreviewStage({
               const vectorAppearance = getVectorDesignAppearance(overlay.vectorDesign);
               const isVector = overlay.kind === "vector" || Boolean(overlay.vectorBody);
               const containBox = getVisualOverlayPixelBox(overlay, activePreviewFrameSize);
+              const geometry=getVisualLayerGeometry(overlay,activePreviewFrameSize,animatedTransform);
               const overlayFilter = FILTER_OPTIONS.find((option) => option.id === overlay.filterId)?.css || "none";
               const overlaySubjectEffect = normalizeSubjectEffect(overlay.subjectEffect);
               const overlayCutoutUrl = overlay.visionAnalysis?.cutoutUrl || "";
@@ -818,12 +827,12 @@ export function PreviewStage({
                   })
                 : "";
               const style = {
-                left: `${50 + animatedTransform.x}%`,
-                top: `${50 + animatedTransform.y}%`,
-                width: `${containBox.width * animatedTransform.scale}px`,
-                height: `${containBox.height * animatedTransform.scale}px`,
-                transform: `translate(-50%, -50%) rotate(${animatedTransform.rotation}deg)`,
-                opacity: animatedTransform.opacity * (isVector ? vectorAppearance.opacity : 1),
+                left: `${geometry.centerX}px`,
+                top: `${geometry.centerY}px`,
+                width: `${geometry.width}px`,
+                height: `${geometry.height}px`,
+                transform: `translate(-50%, -50%) rotate(${geometry.rotation}deg)`,
+                opacity: geometry.opacity * (isVector ? vectorAppearance.opacity : 1),
                 mixBlendMode: isVector ? vectorAppearance.cssBlendMode : undefined,
                 WebkitMaskImage: overlayMaskUrl ? `url("${overlayMaskUrl}")` : undefined,
                 maskImage: overlayMaskUrl ? `url("${overlayMaskUrl}")` : undefined,

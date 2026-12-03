@@ -45,7 +45,13 @@ import { sliceSourceAudioPeaks } from "../lib/sourceAudioSync.js";
 import {
   compactVisualOverlayLanes,
   createMainVisualFromOverlay,
-  reorderSingleVisualOverlayLane,
+  getVisualOverlayLane,
+  getVisualOverlayLanes,
+  getVisualOverlayMoveError,
+  isVisualOverlayLocked,
+  normalizeVideoTrackCount,
+  MAX_VIDEO_TRACKS,
+  trimVisualOverlaySegment,
 } from "../lib/visualOverlayTimeline.js";
 import { getSampledVideoTrackFrames, getVideoTrackFrameSource } from "../lib/videoTrackFrames.js";
 import { buildTimelineBatchDeletePlan } from "../lib/timelineBatchSelection.js";
@@ -63,6 +69,7 @@ import {
 } from "../lib/timelineEdgeAutoScroll.js";
 import { getMobileClipActionIds, getMobileClipPanel, resolveMobileClipActionTrack, shouldActivateToolRailForClip } from "../lib/mobileClipActions.js";
 import {
+  createEditorDeleteKeyHandler,
   getPrimaryShortcutModifier,
   isEditorInteractiveTarget,
   isEditorShortcutBlockedByModal,
@@ -199,6 +206,8 @@ export function Timeline({
   currentVisualSegment,
   selectedVisualSegmentId,
   visualOverlaySegments = [],
+  videoTrackCount = 1,
+  setVideoTrackCount,
   selectedVisualOverlayId = "",
   setSelectedVisualOverlayId,
   setVisualOverlaySegments,
@@ -878,7 +887,7 @@ export function Timeline({
   );
   const getTimelineClipLockKey = (track, id) => track === "audio"
     ? getTimedSegmentLaneStateKey(audioSegments, id)
-    : track;
+    : track === "overlay" ? `overlay-${getVisualOverlayLane(visualOverlaySegments.find((segment) => segment.id === id))}` : track;
   const isTimelineRowLocked = (track, lockKey = track) => Boolean(
     trackLocks[track] || (lockKey !== track && trackLocks[lockKey]),
   );
@@ -906,26 +915,24 @@ export function Timeline({
   );
   const overlayLanes = useMemo(
     () => {
-      const lanes = visualOverlaySegments.length
-        ? packTimedSegmentsIntoLanes(visualOverlaySegments, { preferredLaneKey: "lane" })
-        : showEmptyOverlayDropLane ? [[]] : [];
+      const lanes = getVisualOverlayLanes(visualOverlaySegments, videoTrackCount);
       // Keep one real hit target below the current overlay stack while a visual
       // asset is being dragged. Previously the area below the final overlay row
       // was only empty timeline chrome, so elementFromPoint could never resolve
       // it as a new picture-in-picture lane.
-      if (showEmptyOverlayDropLane && visualOverlaySegments.length) lanes.push([]);
-      while (lanes.length < overlayDragLaneCount) lanes.push([]);
+      if (showEmptyOverlayDropLane && lanes.length < MAX_VIDEO_TRACKS - 1 && (!lanes.length || lanes.at(-1).length)) lanes.push([]);
+      while (lanes.length < Math.min(MAX_VIDEO_TRACKS - 1, overlayDragLaneCount)) lanes.push([]);
       return lanes;
     },
-    [overlayDragLaneCount, showEmptyOverlayDropLane, visualOverlaySegments],
+    [overlayDragLaneCount, showEmptyOverlayDropLane, videoTrackCount, visualOverlaySegments],
   );
   const isOverlayLaneVisible = (lane = []) => !lane.length || lane.some((segment) => segment.hidden !== true);
   const toggleOverlayLaneVisibility = (laneIndex) => {
     const lane = overlayLanes[laneIndex] || [];
     const segmentIds = new Set(lane.map((segment) => segment.id));
-    if (!segmentIds.size || !setVisualOverlaySegments) return;
-    const hideLane = isOverlayLaneVisible(lane);
-    setVisualOverlaySegments((items) => items.map((item) => segmentIds.has(item.id)
+    const hideLane = trackVisibility[`overlay-${laneIndex}`] !== false && isOverlayLaneVisible(lane);
+    if ((trackVisibility[`overlay-${laneIndex}`] !== false) === hideLane) toggleTrackVisibility(`overlay-${laneIndex}`);
+    setVisualOverlaySegments?.((items) => items.map((item) => segmentIds.has(item.id)
       ? { ...item, hidden: hideLane }
       : item));
   };
@@ -947,8 +954,8 @@ export function Timeline({
   const timelineTrackRows = contentRows.join(" ");
   const timelineLabelRows = contentRows.join(" ");
   const timelineTrackLabels = [
-    ["image", t("imageTrack")],
-    ...overlayLanes.map((_, index) => ["overlay", `${t("overlayTrack", "Overlay")} ${index + 1}`, `overlay-${index}`, `overlay-${index}`]),
+    ["image", "视频 1 · 主轨"],
+    ...overlayLanes.map((_, index) => ["overlay", `视频 ${index + 2}`, `overlay-${index}`, `overlay-${index}`, `overlay-${index}`]),
     ...(showStickerTrack ? stickerLanes.map((_, index) => ["sticker", `${t("stickerTrack")} ${index + 1}`, `sticker-${index}`]) : []),
     ...captionLanes.map((_, index) => ["caption", `${t("caption")} ${index + 1}`, `caption-${index}`, `caption-${index}`]),
     ...(showSourceTrack ? [["source", t("sourceTrack")]] : []),
@@ -962,7 +969,7 @@ export function Timeline({
   const getTimelineRowVisibility = (track, visibilityKey = track) => {
     if (track !== "overlay") return isRowVisible(visibilityKey);
     const laneIndex = Number(String(visibilityKey).replace(/^overlay-/, ""));
-    return Number.isInteger(laneIndex) ? isOverlayLaneVisible(overlayLanes[laneIndex]) : isRowVisible("overlay");
+    return Number.isInteger(laneIndex) ? isRowVisible(visibilityKey) && isOverlayLaneVisible(overlayLanes[laneIndex]) : isRowVisible("overlay");
   };
   const toggleTimelineRowVisibility = (track, visibilityKey = track) => {
     const willHide = getTimelineRowVisibility(track, visibilityKey);
@@ -1416,7 +1423,9 @@ export function Timeline({
     (selectedTrack === "music" && (selectedMusicSegmentId || musicBlob))
   );
   useEffect(() => {
+    const handleDeleteKey = createEditorDeleteKeyHandler({ hasSelection: hasSelectedShortcutTarget, deleteSelection: deleteTimelineSelection });
     const handleTimelineShortcut = (event) => {
+      if (handleDeleteKey(event)) return;
       if (event.isComposing || event.repeat || event.altKey) return;
       const target = event.target;
       if (
@@ -1429,13 +1438,6 @@ export function Timeline({
       if (!hasPrimaryModifier && !event.shiftKey && event.code === "Space") {
         event.preventDefault();
         handlePlayToggle();
-        return;
-      }
-      if (!hasPrimaryModifier && !event.shiftKey && (event.key === "Delete" || event.key === "Backspace")) {
-        if (!hasSelectedShortcutTarget) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        deleteTimelineSelection();
         return;
       }
       if (hasPrimaryModifier && !event.shiftKey && event.key.toLowerCase() === "b") {
@@ -2075,12 +2077,13 @@ export function Timeline({
     ) : null;
   const renderOverlayTrack = (lane, laneIndex) => {
     const laneEnd = lane.reduce((end, segment) => Math.max(end, segment.start + segment.duration), 0);
+    const visible = getTimelineRowVisibility("overlay", `overlay-${laneIndex}`);
     return (
     <div
-      className={`visual-overlay-track ${selectedTrack === "overlay" ? "is-selected" : ""} ${!isOverlayLaneVisible(lane) ? "is-track-disabled" : ""} ${trackLocks.overlay ? "is-track-locked" : ""} ${assetDropTargetTrack === "overlay" ? "is-drop-target" : ""}`}
+      className={`visual-overlay-track ${selectedTrack === "overlay" && lane.some((segment) => segment.id === selectedVisualOverlayId) ? "is-selected" : ""} ${!visible ? "is-track-disabled" : ""} ${isTimelineRowLocked("overlay", `overlay-${laneIndex}`) ? "is-track-locked" : ""} ${assetDropTargetTrack === "overlay" ? "is-drop-target" : ""}`}
       key={`overlay-lane-${laneIndex}`}
-      aria-disabled={!isOverlayLaneVisible(lane)}
-      inert={!isOverlayLaneVisible(lane) ? true : undefined}
+      aria-disabled={!visible}
+      inert={!visible ? true : undefined}
       onClick={(event) => selectTimelineTrackBackground(event, "overlay")}
       data-asset-drop-track="overlay"
       data-drop-start-time={laneEnd}
@@ -2100,7 +2103,7 @@ export function Timeline({
           ? getImageTimelineThumbnailCount({ duration: segment.duration, timelineDuration, contentWidth: rulerViewport.contentWidth })
           : 1;
         const startOverlayEdit = (event, mode) => {
-          if (trackLocks.overlay || !setVisualOverlaySegments) return;
+          if (isVisualOverlayLocked(segment, trackLocks) || !setVisualOverlaySegments) return;
           const isMobileTouch = event.pointerType === "touch" && window.matchMedia?.("(max-width: 760px)").matches;
           if (!isMobileTouch) event.preventDefault();
           event.stopPropagation();
@@ -2211,19 +2214,13 @@ export function Timeline({
                 ? []
                 : overlayLanes[targetLane];
               const nextEnd = nextStart + initialDuration;
-              const targetHasRoom = Array.isArray(targetLaneSegments) && targetLaneSegments.every((item) => (
+              const targetHasRoom = !isTimelineRowLocked("overlay", `overlay-${targetLane}`) && Array.isArray(targetLaneSegments) && targetLaneSegments.every((item) => (
                 item.id === segment.id
                 || item.start + item.duration <= nextStart + 0.001
                 || nextEnd <= item.start + 0.001
               ));
-              if (sourceLaneHasOnlyDraggedClip && Number.isInteger(targetLane) && targetLane >= 0 && targetLane < overlayLanes.length) {
-                const previousLane = dragLane;
-                dragLane = targetLane;
-                setVisualOverlaySegments((items) => reorderSingleVisualOverlayLane(items, segment.id, previousLane, targetLane)
-                  .map((item) => item.id === segment.id ? { ...item, start: nextStart } : item));
-                return;
-              }
-              if (targetHasRoom) dragLane = targetLane;
+              if (!targetHasRoom) return;
+              dragLane = targetLane;
             }
             setVisualOverlaySegments((items) => items.map((item) => {
               if (item.id !== segment.id) return item;
@@ -2233,10 +2230,12 @@ export function Timeline({
                   initialStart + initialDuration - 0.1,
                   activeSnapGuide?.time ?? initialStart + delta,
                 ));
-                return { ...item, start, duration: initialDuration + initialStart - start };
+                const trimmed = trimVisualOverlaySegment(segment, start, initialStart + initialDuration);
+                return getVisualOverlayMoveError(items, item.id, trimmed, trackLocks, trackVisibility) ? item : trimmed;
               }
               const end = activeSnapGuide?.time ?? initialStart + initialDuration + delta;
-              return { ...item, duration: Math.max(0.1, Math.min(timelineDuration - initialStart, end - initialStart)) };
+              const trimmed = trimVisualOverlaySegment(segment, initialStart, Math.min(timelineDuration, end));
+              return getVisualOverlayMoveError(items, item.id, trimmed, trackLocks, trackVisibility) ? item : trimmed;
             }));
           };
           const cleanup = (settle) => {
@@ -2267,7 +2266,7 @@ export function Timeline({
               setVisualOverlaySegments((items) => items.map((item) => {
                 const initialLaneState = initialOverlayLaneState.get(item.id);
                 if (item.id === segment.id) {
-                  return { ...item, start: initialStart, duration: initialDuration, lane: initialLane, layer: initialLayer };
+                  return { ...item, start: initialStart, duration: initialDuration, lane: initialLane, layer: initialLayer, sourceStart: segment.sourceStart, sourceDuration: segment.sourceDuration };
                 }
                 return initialLaneState ? { ...item, ...initialLaneState } : item;
               }));
@@ -2300,6 +2299,9 @@ export function Timeline({
         };
         return <div className={`visual-overlay-clip ${segment.type === "video" ? "is-video" : "is-image"} ${active ? "is-current" : ""} ${segment.id === selectedVisualOverlayId ? "is-selected-segment" : ""}`} role="button" tabIndex={0} key={segment.id} data-timeline-segment-track="overlay" data-timeline-segment-id={segment.id} data-range-selected={isRangeSelected("overlay", segment.id) || undefined} style={{ "--overlay-left": `${left}%`, "--overlay-width": `${width}%` }} onPointerDown={(event) => startOverlayEdit(event, "move")} onContextMenu={(event) => showTrackContextMenu(event, "overlay", segment.id)} onClick={(event) => {
           event.stopPropagation();
+          // Pointer dragging prevents native focus. A deliberate clip selection
+          // must leave the scrubber/input so Delete targets this selected clip.
+          event.currentTarget.focus({ preventScroll: true });
           clearClipSelections("overlay");
           setSelectedVisualOverlayId?.(segment.id);
           setSelectedTrack("overlay");
@@ -2321,7 +2323,7 @@ export function Timeline({
                 : <video src={segment.src} crossOrigin="anonymous" muted playsInline preload="metadata" />
               : Array.from({ length: overlayImageCount }, (_, thumbnailIndex) => <img src={segment.src} alt="" crossOrigin="anonymous" draggable={false} key={`${segment.id}-overlay-image-${thumbnailIndex}`} />)}
           </div>
-          {segment.type === "video" ? <button className="clip-mute-toggle" type="button" aria-label={t(segment.muted ? "unmuteClip" : "muteClip", segment.muted ? "取消静音" : "静音")} title={t(segment.muted ? "unmuteClip" : "muteClip", segment.muted ? "取消静音" : "静音")} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); if (trackLocks.overlay) return void notify("画中画轨已锁定，无法切换静音"); setVisualOverlaySegments((items) => items.map((item) => item.id === segment.id ? { ...item, muted: !item.muted } : item)); }}>{segment.muted ? <SpeakerSlash size={13} /> : <SpeakerHigh size={13} />}</button> : null}
+          {segment.type === "video" ? <button className="clip-mute-toggle" type="button" aria-label={t(segment.muted ? "unmuteClip" : "muteClip", segment.muted ? "取消静音" : "静音")} title={t(segment.muted ? "unmuteClip" : "muteClip", segment.muted ? "取消静音" : "静音")} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); if (isVisualOverlayLocked(segment, trackLocks)) return void notify("视频轨已锁定，无法切换静音"); setVisualOverlaySegments((items) => items.map((item) => item.id === segment.id ? { ...item, muted: !item.muted } : item)); }}>{segment.muted ? <SpeakerSlash size={13} /> : <SpeakerHigh size={13} />}</button> : null}
           <span>{segment.name || t("overlayTrack", "Overlay")}</span>
           <i className="visual-overlay-resize is-start" onPointerDown={(event) => startOverlayEdit(event, "resize-start")} />
           <i className="visual-overlay-resize is-end" onPointerDown={(event) => startOverlayEdit(event, "resize-end")} />
@@ -2412,6 +2414,12 @@ export function Timeline({
     }}>
       <div className="timeline-tools">
         <div className="timeline-icon-group">
+          <button type="button" className="panel-secondary" disabled={normalizeVideoTrackCount(videoTrackCount, visualOverlaySegments) >= MAX_VIDEO_TRACKS} title="新增独立视频轨道，然后把素材拖入；编号越大，画面层级越高（最多32轨）" onClick={() => {
+            setVideoTrackCount?.(normalizeVideoTrackCount(videoTrackCount, visualOverlaySegments) + 1);
+            setSelectedVisualOverlayId?.("");
+            setSelectedTrack("overlay");
+            notify("已添加视频轨道，可将素材拖入新轨道");
+          }}><PlusCircle size={17} />添加视频轨道</button>
           <IconButton label={t("undo")} shortcut={`${shortcutModifier}+Z`} tooltip releaseFocusOnPointer onClick={undo}>
             <ArrowCounterClockwise size={17} />
           </IconButton>
@@ -2579,9 +2587,11 @@ export function Timeline({
           {timelineTrackLabels.map(([track, label, rowId = track, visibilityKey = track, lockKey = track]) => {
             const rowVisible = getTimelineRowVisibility(track, visibilityKey);
             const rowLocked = isTimelineRowLocked(track, lockKey);
+            const rowSelected = selectedTrack === track && (track !== "overlay" || Boolean(selectedVisualOverlayId)
+              && rowId === `overlay-${getVisualOverlayLane(visualOverlaySegments.find((segment) => segment.id === selectedVisualOverlayId))}`);
             return (
               <div
-                className={`${selectedTrack === track && rowVisible ? "is-selected" : ""} ${
+                className={`${rowSelected && rowVisible ? "is-selected" : ""} ${
                   !rowVisible ? "is-track-disabled" : ""
                 } ${rowLocked ? "is-track-locked" : ""}`}
                 key={rowId}
@@ -3272,7 +3282,7 @@ export function Timeline({
               </> : null}
               {contextMenu.track === "overlay" && contextOverlaySegment?.type === "video" ? (
                 <>
-                  <button type="button" role="menuitem" disabled={Boolean(trackLocks.overlay)} onClick={() => runContextAction(() => setVisualOverlaySegments((items) => items.map((item) => item.id === contextOverlaySegment.id ? { ...item, muted: !item.muted } : item)))}>{contextOverlaySegment.muted ? <SpeakerHigh size={16} /> : <SpeakerSlash size={16} />}{t(contextOverlaySegment.muted ? "unmuteClip" : "muteClip", contextOverlaySegment.muted ? "取消静音" : "静音")}</button>
+                  <button type="button" role="menuitem" disabled={isVisualOverlayLocked(contextOverlaySegment, trackLocks)} onClick={() => runContextAction(() => setVisualOverlaySegments((items) => items.map((item) => item.id === contextOverlaySegment.id ? { ...item, muted: !item.muted } : item)))}>{contextOverlaySegment.muted ? <SpeakerHigh size={16} /> : <SpeakerSlash size={16} />}{t(contextOverlaySegment.muted ? "unmuteClip" : "muteClip", contextOverlaySegment.muted ? "取消静音" : "静音")}</button>
                   <button type="button" role="menuitem" disabled={Boolean(sourceAudioExtractionPendingId)} onClick={() => void runSourceAudioExtraction(contextOverlaySegment, "overlay")}>
                     {sourceAudioExtractionPendingId === contextOverlaySegment.id ? <CircleNotch size={16} /> : <Waveform size={16} />}
                     {t(sourceAudioExtractionPendingId === contextOverlaySegment.id ? "separatingSourceAudio" : "separateSourceAudio", sourceAudioExtractionPendingId === contextOverlaySegment.id ? "正在分离音频…" : "分离音频")}

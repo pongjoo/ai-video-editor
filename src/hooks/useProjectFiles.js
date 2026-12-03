@@ -8,6 +8,7 @@ import { normalizeTrackLocks, normalizeTrackVisibility } from "../lib/projectTra
 import { createCaptionRenderAssets } from '../lib/captionRenderAssets.js';
 import { loadHostCaptionFonts, ensureCaptionFontLoaded } from '../lib/captionFonts.js';
 import { DEFAULT_CAPTION_STYLE } from './useCaptionState.js';
+import { normalizeVideoTrackCount } from '../lib/visualOverlayTimeline.js';
 import {
   getEditorSessionId,
   loadEditorSessionArchive,
@@ -47,6 +48,10 @@ export function useProjectFiles(deps) {
       renderSettings: importedRatioRef.current === deps.ratioId ? renderSettingsRef.current : {},
       captionPlacement: deps.captionPlacement, captionSize: deps.captionSize, captionStyle: deps.captionStyle,
       captionsEnabled: deps.captionsEnabled, captionSegments: deps.captionSegments, audioSegments, musicSegments: deps.musicSegments, visualSegments, visualOverlaySegments,
+      videoTrackCount: normalizeVideoTrackCount(deps.videoTrackCount,visualOverlaySegments),
+      sourceAudioSegments: deps.sourceAudioBlob ? (deps.sourceAudioLinked && deps.linkedSourceAudioSegments?.length
+        ? deps.linkedSourceAudioSegments.map(segment=>({...segment}))
+        : [{id:'source-audio',start:deps.sourceAudioStart||0,duration:deps.sourceAudioDuration,sourceDuration:deps.sourceAudioDuration,sourceStart:0,playbackRate:1}]) : [],
       stickerSegments: deps.stickerSegments, selectedFilterId: deps.selectedFilterId,
       selectedTransitionId: deps.selectedTransitionId, selectedStickerId: deps.selectedStickerId,
       trackVisibility: deps.trackVisibility, trackLocks: deps.trackLocks, timelineZoom: deps.timelineZoom, audioDuration: deps.audioDuration,
@@ -86,6 +91,7 @@ export function useProjectFiles(deps) {
     deps.setScript(DEFAULT_SCRIPT); deps.setCaptionSegments(createCaptionSegments(DEFAULT_SCRIPT));
     deps.setSelectedSegmentId(""); deps.clearImageTrack(""); deps.clearAudioTrack("");
     deps.setVisualOverlaySegments([]); deps.setSelectedVisualOverlayId("");
+    deps.setVideoTrackCount(1);
     deps.clearSourceAudioTrack(""); deps.clearMusicTrack(""); deps.setStickerSegments([]);
     deps.setSelectedStickerSegmentId(""); deps.clearAllVisionState(); deps.setCurrentTime(0);
     deps.setTimelineHorizon(DEFAULT_TIMELINE_DURATION_SECONDS); deps.setTimelineZoom(1);
@@ -152,6 +158,7 @@ export function useProjectFiles(deps) {
         return media?.blob ? { ...segment, src: URL.createObjectURL(media.blob), blob: media.blob } : segment?.src ? segment : null;
       }).filter(Boolean) : [];
       deps.setVisualOverlaySegments(overlays); deps.setSelectedVisualOverlayId("");
+      deps.setVideoTrackCount(normalizeVideoTrackCount(data.videoTrackCount,overlays));
       deps.setImageClipCount(getImageThumbnailCount(getVisualSegmentsTotal(visuals))); deps.setCurrentVisualAsset(visuals[0] || null);
       deps.audioSegments.forEach((segment) => { if (segment.url?.startsWith("blob:")) URL.revokeObjectURL(segment.url); });
       if (Array.isArray(data.audioSegments) && data.audioSegments.length && (audioSegmentMedia?.size || audio)) {

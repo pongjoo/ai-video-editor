@@ -1,7 +1,7 @@
 import { MAX_TIMELINE_DURATION_SECONDS } from "../config/editor.js";
-import { materializeCaptionTimings, moveTimedCaptionSegment, packTimedSegmentsIntoLanes, reorderTimelineItems } from "./timeline.js";
+import { materializeCaptionTimings, moveTimedCaptionSegment, reorderTimelineItems } from "./timeline.js";
 import { collectTimelineSnapPoints, createTimelineSnapGuide, findClosestTimelineSnap, snapTimelineRange } from "./timelineSnap.js";
-import { compactVisualOverlayLanes, createVisualOverlaySegment } from "./visualOverlayTimeline.js";
+import { compactVisualOverlayLanes, createVisualOverlaySegment, getVisualOverlayLanes } from "./visualOverlayTimeline.js";
 import {
   createTimelineEdgeAutoScroller,
   createTimelineVerticalEdgeAutoScroller,
@@ -209,7 +209,7 @@ export function createTimelineReorderControls(d) {
           ))
         : state.overlayStart;
       d.setSnapGuide?.(wantsOverlay ? overlaySnap.guide : null);
-      const packedOverlayLanes = packTimedSegmentsIntoLanes(d.visualOverlaySegments, { preferredLaneKey: "lane" });
+      const packedOverlayLanes = getVisualOverlayLanes(d.visualOverlaySegments, d.videoTrackCount);
       const pointedOverlayTrack = wantsOverlay
         ? document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".visual-overlay-track")
         : null;
@@ -218,9 +218,9 @@ export function createTimelineReorderControls(d) {
         ? state.overlayLane
         : d.visualOverlaySegments.length ? packedOverlayLanes.length : 0;
       const overlayLane = Number.isInteger(pointedLane) && pointedLane >= 0 ? pointedLane : fallbackLane;
-      const targetLaneSegments = overlayLane === packedOverlayLanes.length ? [] : packedOverlayLanes[overlayLane];
+      const targetLaneSegments = packedOverlayLanes[overlayLane] || [];
       const overlayEnd = overlayStart + (draggedVisual?.duration || 0);
-      const overlayDropAllowed = wantsOverlay && Array.isArray(targetLaneSegments) && targetLaneSegments.every((item) => (
+      const overlayDropAllowed = wantsOverlay && !d.trackLocks[`overlay-${overlayLane}`] && d.trackVisibility?.[`overlay-${overlayLane}`] !== false && targetLaneSegments.every((item) => (
         item.start + item.duration <= overlayStart + 0.001
         || overlayEnd <= item.start + 0.001
       ));
@@ -261,16 +261,16 @@ export function createTimelineReorderControls(d) {
       d.suppressTimelineClipClickRef.current = segmentId;
       setTimeout(() => { if (d.suppressTimelineClipClickRef.current === segmentId) d.suppressTimelineClipClickRef.current = ""; }, 120);
       if (track === "image" && state.mode === "overlay" && draggedVisual) {
-        if (!state.overlayDropAllowed) return void d.notify("目标画中画轨的这个时间段已有片段");
+        if (!state.overlayDropAllowed) return void d.notify("目标视频轨已锁定、隐藏或该时间段已有片段");
         const remaining = d.visualSegments.filter((segment) => segment.id !== segmentId);
-        if (!remaining.length) return void d.notify("至少保留一个主画面后才能转为画中画");
+        if (!remaining.length) return void d.notify("至少保留一个主轨片段，再移至其他视频轨道");
         const targetLane = Math.max(0, Number(state.overlayLane) || 0);
         const overlay = createVisualOverlaySegment(
           { ...draggedVisual, id: draggedVisual.assetId || draggedVisual.id },
           state.overlayStart,
-          { duration: draggedVisual.duration, layer: targetLane + 1, lane: targetLane },
+          { duration: draggedVisual.duration, layer: targetLane + 1, lane: targetLane, baseTransform: draggedVisual.baseTransform, mask: draggedVisual.mask, keyframes: draggedVisual.keyframes, animation: draggedVisual.animation, filterId: draggedVisual.filterId, muted: draggedVisual.muted, volume: draggedVisual.volume },
         );
-        d.commitVisualSegments(remaining, "画面片段已移至画中画轨道");
+        d.commitVisualSegments(remaining, "画面片段已移至视频轨道");
         d.setVisualOverlaySegments((items) => compactVisualOverlayLanes([...items, overlay]));
         d.setSelectedVisualSegmentId("");
         d.setSelectedVisualOverlayId(overlay.id);

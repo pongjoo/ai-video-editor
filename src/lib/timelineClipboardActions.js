@@ -1,6 +1,7 @@
 import { MAX_TIMELINE_DURATION_SECONDS } from "../config/editor.js";
-import { downloadBlob } from "./media.js";
+import { downloadBlob } from "./downloadBlob.js";
 import { cloneVisualSegment, createVisualSegment, getVisualSegmentsTotal, isTimedSegmentLaneLocked, makeId } from "./timeline.js";
+import { isVisualOverlayLocked, normalizeVideoTrackCount, MAX_VIDEO_TRACKS } from "./visualOverlayTimeline.js";
 
 export function createTimelineClipboardActions(d) {
   const focusedStickerIndex = () => {
@@ -17,15 +18,15 @@ export function createTimelineClipboardActions(d) {
   const handleDeleteTrack = () => {
     const selectedTrackLocked = d.selectedTrack === "audio"
       ? isTimedSegmentLaneLocked(d.audioSegments, d.selectedAudioSegmentId || d.selectedAudioSegment?.id, d.trackLocks)
-      : d.trackLocks[d.selectedTrack];
+      : d.selectedTrack === "overlay" ? isVisualOverlayLocked(d.visualOverlaySegments.find((item) => item.id === d.selectedVisualOverlayId), d.trackLocks) : d.trackLocks[d.selectedTrack];
     if (selectedTrackLocked) return void d.notify("当前轨道已锁定，无法删除");
     if (d.selectedTrack === "caption") return void d.handleRemoveSegment();
     if (d.selectedTrack === "overlay") {
-      if (!d.selectedVisualOverlayId) return void d.notify("请先选择一个画中画片段");
+      if (!d.selectedVisualOverlayId) return void d.notify("请先选择一个视频片段");
       const next = d.visualOverlaySegments.filter((segment) => segment.id !== d.selectedVisualOverlayId);
       d.setVisualOverlaySegments(next);
       d.setSelectedVisualOverlayId("");
-      return void d.notify("已删除画中画片段");
+      return void d.notify("已删除视频片段，原素材文件保留");
     }
     if (d.selectedTrack === "sticker") return void deleteSticker();
     if (d.selectedTrack === "image") {
@@ -46,7 +47,7 @@ export function createTimelineClipboardActions(d) {
         if (index < 0) return void d.notify("当前没有选中的原声音频片段");
         const next = d.visualSegments.map((segment, position) => {
           if (position !== index) return segment;
-          const detached = { ...segment, sourceAudioDisabled: false };
+          const detached = { ...segment, sourceAudioDisabled: true };
           delete detached.sourceAudioOffset;
           delete detached.sourceAudioTimelineOffset;
           return detached;
@@ -86,15 +87,17 @@ export function createTimelineClipboardActions(d) {
   const handleDuplicateTrack = () => {
     const selectedTrackLocked = d.selectedTrack === "audio"
       ? isTimedSegmentLaneLocked(d.audioSegments, d.selectedAudioSegmentId || d.selectedAudioSegment?.id, d.trackLocks)
-      : d.trackLocks[d.selectedTrack];
+      : d.selectedTrack === "overlay" ? isVisualOverlayLocked(d.visualOverlaySegments.find((item) => item.id === d.selectedVisualOverlayId), d.trackLocks) : d.trackLocks[d.selectedTrack];
     if (selectedTrackLocked) return void d.notify("当前轨道已锁定，无法复制");
     if (d.selectedTrack === "overlay") {
       const source = d.visualOverlaySegments.find((segment) => segment.id === d.selectedVisualOverlayId);
-      if (!source) return void d.notify("请先选择一个画中画片段");
-      const copy = cloneVisualSegment(source, { id: makeId("overlay"), name: `${source.name || "画中画"} 副本`, start: Math.min(MAX_TIMELINE_DURATION_SECONDS - source.duration, source.start + 0.2), layer: d.visualOverlaySegments.length + 1 });
+      if (!source) return void d.notify("请先选择一个视频片段");
+      const lane = normalizeVideoTrackCount(d.videoTrackCount, d.visualOverlaySegments) - 1;
+      if (lane >= MAX_VIDEO_TRACKS - 1) return void d.notify(`最多 ${MAX_VIDEO_TRACKS} 条视频轨道，无法继续复制新轨道`);
+      const copy = cloneVisualSegment(source, { id: makeId("overlay"), name: `${source.name || "视频片段"} 副本`, start: source.start, lane, layer: lane + 1 });
       d.setVisualOverlaySegments((items) => [...items, copy]);
       d.setSelectedVisualOverlayId(copy.id);
-      return void d.notify("已复制画中画片段");
+      return void d.notify("已复制到新视频轨道");
     }
     if (d.selectedTrack === "sticker") {
       const source = d.stickerSegments[focusedStickerIndex()]; if (!source) return void d.notify("请先选择一个贴纸片段");
