@@ -1,4 +1,5 @@
-const MODEL_CACHE_WORKER_URL = "/model-cache-sw.js";
+// Keep the worker inside the editor when mounted below a workbench path.
+const MODEL_CACHE_WORKER_URL = "./model-cache-sw.js";
 let registrationPromise = null;
 
 function waitForController() {
